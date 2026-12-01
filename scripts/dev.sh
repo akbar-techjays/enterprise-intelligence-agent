@@ -71,7 +71,12 @@ for _ in $(seq 1 30); do docker exec eia-postgres pg_isready -U eia -d enterpris
 docker exec eia-postgres pg_isready -U eia -d enterprise_intel >/dev/null 2>&1 || die "Postgres is not ready"
 # Columns added after the first schema version (no-op on a fresh database).
 docker exec -e PGOPTIONS="-c client_min_messages=warning" eia-postgres psql -q -U eia -d enterprise_intel -c \
-  "ALTER TABLE documents ADD COLUMN IF NOT EXISTS external_id TEXT; ALTER TABLE documents ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}';" >/dev/null
+  "ALTER TABLE documents ADD COLUMN IF NOT EXISTS external_id TEXT; ALTER TABLE documents ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'; \
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS reuse_type TEXT CHECK (reuse_type IN ('import','copy','call_endpoint','call_service')); \
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS usage TEXT; \
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS dependencies TEXT[] NOT NULL DEFAULT '{}'; \
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS owner TEXT; \
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS location JSONB;" >/dev/null
 ok "Postgres ready"
 
 bold "3/6 LLM gateway (SubAPI on :$LLM_PORT)"

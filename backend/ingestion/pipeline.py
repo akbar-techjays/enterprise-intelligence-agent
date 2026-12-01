@@ -13,6 +13,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import date
+from fnmatch import fnmatch
 from pathlib import Path
 
 from sqlalchemy import Connection, text
@@ -67,7 +68,20 @@ def _walk(root: Path):
             yield p
 
 
+def index_ignored(data_dir: Path) -> list[str]:
+    """Glob patterns (relative to data_dir) from data/.indexignore that are never indexed."""
+    f = data_dir / ".indexignore"
+    if not f.exists():
+        return []
+    return [ln.strip() for ln in f.read_text().splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+
+
 def discover(data_dir: Path) -> list[SourceFile]:
+    ignored = index_ignored(data_dir)
+    return [f for f in _discover(data_dir) if not any(fnmatch(f.rel_path, g) for g in ignored)]
+
+
+def _discover(data_dir: Path) -> list[SourceFile]:
     files: list[SourceFile] = []
     for p in _walk(data_dir / "policies"):
         files.append(SourceFile(p, p.relative_to(data_dir).as_posix(), None, "policy"))

@@ -56,13 +56,15 @@ def match_features(state: EnterpriseAgentState) -> dict:
     requesting = state.get("requested_project")
     wanted = set(normalize_capabilities(state.get("entities", {}).get("capabilities", [])))
     wanted.discard("notification")  # umbrella term; the channels carry the meaning
-    by_project: dict[str, dict] = defaultdict(lambda: {"features": set(), "rows": [], "sources": []})
+    by_project: dict[str, dict] = defaultdict(lambda: {"features": set(), "rows": [], "sources": [], "records": {}})
 
     for f in state.get("related_features", []):
         if f.get("project") == requesting:
             continue
         c = by_project[f["project"]]
         c["features"].add(f.get("name"))
+        if f.get("record"):
+            c["records"][f["name"]] = f["record"]
         c["rows"].append(f)
         c["sources"].append(f)
 
@@ -94,6 +96,11 @@ def match_features(state: EnterpriseAgentState) -> dict:
                 "capability_evidence": cap_evidence,
                 "score": round(score, 3),
                 "sources": c["sources"],
+                # Feature records that overlap the request, most capability overlap first.
+                "features": sorted(
+                    c["records"].values(),
+                    key=lambda r: (-len(set(r["capabilities"]) & caps), r["location"] is None, r["name"]),
+                ),
             }
         )
     candidates.sort(key=lambda c: c["score"], reverse=True)
@@ -182,9 +189,13 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
         reads = _evidence_reads(c, state, retriever)
         ids = pack.add_all(reads, limit=5) + pack.add_all([s for s in c["sources"] if s.get("content")], limit=5)
         facts = {cap: e["status"] for cap, e in c["capability_evidence"].items()}
+        records = [{k: r[k] for k in ("name", "reuse_type", "usage", "dependencies")} | {
+                    "location": f'{r["location"]["path"]}:{r["location"]["lines"]}' if r["location"] else None}
+                   for r in c.get("features", [])]
         blocks.append(
             f'<candidate project="{c["project"]}" features="{c["feature"]}" source_ids="{",".join(ids)}">\n'
-            f"capability_evidence: {json.dumps(facts)}\n</candidate>"
+            f"capability_evidence: {json.dumps(facts)}\n"
+            f"feature_records: {json.dumps(records)}\n</candidate>"
         )
     prompt = (
         f"<requirement>\n{state['query']}\n</requirement>\n"
@@ -306,6 +317,7 @@ def generate_recommendation(state: EnterpriseAgentState) -> dict:
                 "score": cand["score"],
                 "evidence_status": status,
                 "capability_evidence": cand.get("capability_evidence", {}),
+                "features": cand.get("features", []),
                 "recommendation": reco,
                 "rationale": comp.get("rationale"),
                 "guard_notes": notes,

@@ -84,6 +84,30 @@ def _citation(r: dict) -> dict:
     }
 
 
+def _feature_record(r) -> dict:
+    """How to reuse the feature and its proof location. A location whose file is no longer current is dropped."""
+    loc = r["location"]
+    location = None
+    if loc and r["location_chunk_id"]:
+        location = {
+            "source_type": "code", "doc_type": r["location_doc_type"], "evidence_type": "implementation",
+            "project": r["project"], "path": loc["path"], "title": r["location_title"], "section": loc.get("symbol"),
+            "lines": f"{loc['start_line']}-{loc['end_line']}", "commit_sha": loc.get("commit_sha"),
+            "branch": r["location_branch"], "repo_url": r["location_repo_url"], "chunk_id": str(r["location_chunk_id"]),
+        }
+        location = {k: v for k, v in location.items() if v is not None}
+    return {
+        "name": r["name"],
+        "reuse_type": r["reuse_type"],
+        "usage": r["usage"] if location else None,
+        "dependencies": list(r["dependencies"] or []),
+        "owner": r["owner"],
+        "status": r["implementation_status"],
+        "capabilities": list(r["capabilities"]),
+        "location": location,
+    }
+
+
 class PgRetriever:
     def __init__(self, engine: Engine):
         self.engine = engine
@@ -228,12 +252,22 @@ class PgRetriever:
         caps = normalize_capabilities(capabilities or [])
         sql = """
             SELECT f.id, f.name, f.description, f.capabilities, f.implementation_status, f.tech_stack,
+                   f.reuse_type, f.usage, f.dependencies, f.owner, f.location,
+                   loc.chunk_id AS location_chunk_id, loc.title AS location_title, loc.doc_type AS location_doc_type,
+                   loc.repo_url AS location_repo_url, loc.branch AS location_branch,
                    p.slug AS project, e.path, e.evidence_type, e.commit_sha, e.branch, e.start_line, e.end_line,
                    e.verification_status, d.title, d.doc_type, d.metadata->>'repo_url' AS repo_url
             FROM features f
             JOIN projects p ON p.id = f.project_id
             JOIN feature_evidence e ON e.feature_id = f.id
             LEFT JOIN documents d ON d.id = e.document_id
+            LEFT JOIN LATERAL (
+                SELECT c.id AS chunk_id, ld.title, ld.doc_type, ld.metadata->>'repo_url' AS repo_url,
+                       ld.metadata->>'branch' AS branch
+                FROM documents ld JOIN document_chunks c ON c.document_id = ld.id
+                WHERE ld.id = CAST(f.location->>'document_id' AS uuid) AND ld.status = 'current'
+                  AND c.start_line = CAST(f.location->>'start_line' AS int)
+                LIMIT 1) loc ON f.location IS NOT NULL
             WHERE f.organization_id = :org AND f.project_id = ANY(CAST(:pids AS uuid[]))
               AND e.verification_status = 'verified' AND (d.id IS NULL OR d.status = 'current')
               AND (CAST(:caps AS text[]) = '{}' OR f.capabilities && CAST(:caps AS text[]))
@@ -255,6 +289,7 @@ class PgRetriever:
                     "capabilities": list(r["capabilities"]),
                     "implementation_status": r["implementation_status"],
                     "tech_stack": list(r["tech_stack"]),
+                    "record": _feature_record(r),
                     "citation": {
                         k: v
                         for k, v in {

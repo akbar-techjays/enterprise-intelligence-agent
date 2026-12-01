@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronRight, Clock, ShieldAlert } from "lucide-react";
-import type { Candidate, Citation, Point, Recommendation } from "@/lib/types";
+import { ChevronRight, Clock, Copy as CopyIcon, FileCode2, Globe, Package, Server, ShieldAlert, type LucideIcon } from "lucide-react";
+import type { Candidate, Citation, FeatureRecord, Point, Recommendation } from "@/lib/types";
 import { CiteChip, fileName } from "./Sources";
 import { Badge, StatusBadge, STATUS_LABEL, type Tone } from "./ui";
 import { useUser } from "./UserContext";
@@ -131,6 +131,67 @@ function Matrix({ candidates }: { candidates: Candidate[] }) {
   );
 }
 
+const REUSE: Record<string, { label: string; icon: LucideIcon; hint: string }> = {
+  import: { label: "Import it", icon: Package, hint: "Shared module you pull into your project" },
+  copy: { label: "Copy it", icon: CopyIcon, hint: "Self-contained code you paste in and adapt" },
+  call_endpoint: { label: "Call the endpoint", icon: Globe, hint: "Running endpoint you send requests to" },
+  call_service: { label: "Adopt the service", icon: Server, hint: "Whole running service (phase 2)" },
+};
+
+function ReusablePieces({ records, onOpenFile }: { records: FeatureRecord[]; onOpenFile: (c: Citation) => void }) {
+  if (!records.length) return null;
+  return (
+    <div>
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-400">
+        Reusable pieces <span className="font-normal text-zinc-400">· {records.length}</span>
+      </h4>
+      <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        {records.map((r) => {
+          const t = r.reuse_type ? REUSE[r.reuse_type] : null;
+          const Icon = t?.icon ?? FileCode2;
+          return (
+            <li key={r.name} className="flex gap-3 p-3">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
+                <Icon className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-sm font-medium">{r.name}</span>
+                  {t ? (
+                    <Badge tone="blue" title={t.hint}>
+                      {t.label}
+                    </Badge>
+                  ) : (
+                    <Badge tone="amber" title="The proposed reuse type did not match the code">
+                      Reuse type not verified
+                    </Badge>
+                  )}
+                  <StatusBadge status={r.status} />
+                </div>
+                {r.usage && (
+                  <code className="block truncate rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" title={r.usage}>
+                    {r.usage}
+                  </code>
+                )}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-500">
+                  {r.location ? (
+                    <button onClick={() => onOpenFile(r.location!)} className="font-mono text-indigo-700 hover:underline dark:text-indigo-300" title={r.location.path}>
+                      {fileName(r.location.path)}:{r.location.lines}
+                    </button>
+                  ) : (
+                    <span className="text-amber-700 dark:text-amber-400">Location not verified</span>
+                  )}
+                  {r.dependencies.length > 0 && <span>Needs: {r.dependencies.join(", ")}</span>}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function CandidateCard({
   c,
   rank,
@@ -168,6 +229,7 @@ function CandidateCard({
           </p>
         ))}
         {c.rationale && <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{c.rationale}</p>}
+        <ReusablePieces records={c.features ?? []} onOpenFile={onOpenFile} />
         <div className="grid gap-4 md:grid-cols-2">
           <PointList title="What matches" points={c.similarities} onCite={onCite} tone="text-emerald-700 dark:text-emerald-400" />
           <PointList title="Gaps to close" points={c.gaps} onCite={onCite} tone="text-rose-700 dark:text-rose-400" />

@@ -8,6 +8,12 @@ from agent.capabilities import (
     normalize_capabilities,
 )
 from app.core.config import get_settings
+from ingestion.features import (
+    checked_reuse_type,
+    resolve_location,
+    routes_in,
+    verified_dependencies,
+)
 from ingestion.parsers import (
     chunk_code,
     chunk_markdown,
@@ -90,3 +96,54 @@ def test_every_chunk_line_range_matches_the_file():
             body = c.content.splitlines()
             assert lines[c.start_line - 1] == body[0], (path, c.start_line)
             assert lines[c.end_line - 1] == body[-1], (path, c.end_line)
+
+
+# --------------------------------------------------------------------------- feature record (decision 2)
+
+CHUNKS = [
+    {"section": "module", "start_line": 1, "end_line": 22, "content": "import redis\nMAX_RETRIES = 5"},
+    {"section": "schedule_retry", "start_line": 33, "end_line": 44,
+     "content": "def schedule_retry(r: redis.Redis, job: dict) -> bool:\n    ..."},
+    {"section": "send", "start_line": 35, "end_line": 45,
+     "content": '@app.post("/v1/notifications", status_code=202)\ndef send(req):\n    ...'},
+]
+
+
+def test_location_resolves_definitions_and_routes():
+    chunk, kind = resolve_location(CHUNKS, "schedule_retry")
+    assert (chunk["start_line"], chunk["end_line"], kind) == (33, 44, "symbol")
+    assert resolve_location(CHUNKS, "retry.schedule_retry(r, job)")[0]["start_line"] == 33
+    chunk, kind = resolve_location(CHUNKS, "POST /v1/notifications")
+    assert (chunk["start_line"], kind) == (35, "route")
+
+
+def test_location_never_guessed():
+    assert resolve_location(CHUNKS, "send_sms") == (None, None)  # not defined in this file
+    assert resolve_location(CHUNKS, "GET /v1/notifications") == (None, None)  # wrong method
+    assert resolve_location(CHUNKS, None) == (None, None)
+
+
+def test_reuse_type_must_match_the_location():
+    assert checked_reuse_type("call_endpoint", "route") == "call_endpoint"
+    assert checked_reuse_type("call_endpoint", "symbol") is None  # a function is not an endpoint
+    assert checked_reuse_type("copy", "symbol") == "copy"
+    assert checked_reuse_type("import", "route") is None
+    assert checked_reuse_type("copy", None) is None  # no verified location, no reuse claim
+
+
+def test_dependencies_must_appear_in_code():
+    corpus = "import redis\nREDIS_URL = os.getenv('REDIS_URL')\nhttpx.post(...)"
+    assert verified_dependencies(["redis>=5.0", "REDIS_URL", "celery", "httpx"], corpus) == ["redis", "REDIS_URL", "httpx"]
+
+
+def test_routes_listed_for_the_file_index():
+    body = '@app.post("/v1/notifications")\n@app.get("/v1/notifications/{message_id}")\nrouter.post(\'/orders\', h)'
+    assert routes_in(body) == ["POST /v1/notifications", "GET /v1/notifications/{message_id}", "POST /orders"]
+
+
+def test_indexignore_keeps_real_company_pdfs_out():
+    from ingestion.pipeline import discover
+
+    data = Path(get_settings().data_dir)
+    assert "policies/*.pdf" in (data / ".indexignore").read_text()
+    assert not [f.rel_path for f in discover(data) if f.rel_path.startswith("policies/") and f.rel_path.endswith(".pdf")]

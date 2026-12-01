@@ -124,6 +124,14 @@ CREATE TABLE features (
     category               TEXT,       -- notification, auth, checkout, workflow...
     capabilities           TEXT[] NOT NULL DEFAULT '{}',   -- email, sms, retry, tracking...
     tech_stack             TEXT[] NOT NULL DEFAULT '{}',
+    -- Feature record (week-1 decision 2): how to reuse it and exactly where it lives
+    reuse_type             TEXT CHECK (reuse_type IN ('import','copy','call_endpoint','call_service')),
+                                       -- NULL = the proposed type did not match the code
+    usage                  TEXT,       -- e.g. "schedule_retry(r, job)" or "POST /v1/notifications"
+    dependencies           TEXT[] NOT NULL DEFAULT '{}',   -- only names found in the project's code/config
+    owner                  TEXT,       -- owning project/team
+    location               JSONB,      -- {document_id, path, symbol, start_line, end_line, commit_sha, repository_id};
+                                       -- NULL unless the entry point resolved to real lines
     implementation_status  TEXT NOT NULL DEFAULT 'candidate' CHECK (implementation_status IN
                            ('candidate','documented_only','implementation_found','tests_found','production_verified')),
     embedding              VECTOR(384),

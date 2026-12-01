@@ -24,12 +24,24 @@ export type Point = { point: string; source_ids: string[] } | string;
 
 export type CapabilityEvidence = Record<string, { status: string; paths: string[] }>;
 
+export type FeatureRecord = {
+  name: string;
+  reuse_type: "import" | "copy" | "call_endpoint" | "call_service" | null;
+  usage: string | null;
+  dependencies: string[];
+  owner: string | null;
+  status: string;
+  capabilities: string[];
+  location: Citation | null;
+};
+
 export type Candidate = {
   project: string;
   feature: string | null;
   score: number;
   evidence_status: string;
   capability_evidence: CapabilityEvidence;
+  features?: FeatureRecord[];
   recommendation: string;
   rationale?: string | null;
   guard_notes: string[];
