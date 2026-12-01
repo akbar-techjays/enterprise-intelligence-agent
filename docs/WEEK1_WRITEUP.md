@@ -41,7 +41,7 @@ It runs on one LangGraph graph of 14 nodes, over Postgres with pgvector. The dat
 
 ## Where is the documentation / repo
 
-- Repo: __REPO_LINK__
+- Repo: https://github.com/akbar-techjays/enterprise-intelligence-agent (private — grant access to reviewers or make public)
 - Docs in the repo: `README.md` (how to run), `docs/PLAN.md` (plan, decisions, results by day), `docs/DEMO.md` (demo script), `data/README.md` (dataset and its traps)
 
 ## What I'll demo
