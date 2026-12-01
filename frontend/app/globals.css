@@ -1,26 +1,72 @@
 @import "tailwindcss";
 
 :root {
-  --background: #fafafa;
+  --background: #ffffff;
   --foreground: #18181b;
+  --sidebar: #f7f7f8;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #09090b;
+    --background: #0c0c0e;
     --foreground: #f4f4f5;
+    --sidebar: #131316;
   }
+}
+
+html,
+body {
+  height: 100%;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid rgb(99 102 241);
+    outline-offset: 2px;
+  }
+}
+
+/* Thin, quiet scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(212 212 216) transparent;
+}
+@media (prefers-color-scheme: dark) {
+  * { scrollbar-color: rgb(63 63 70) transparent; }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.fade-up { animation: fade-up 0.25s ease-out both; }
+
+/* Answer typography (rendered markdown) */
+.answer p { margin: 0 0 0.85rem; }
+.answer p:last-child { margin-bottom: 0; }
+.answer ul, .answer ol { margin: 0 0 0.85rem; padding-left: 1.25rem; }
+.answer ul { list-style: disc; }
+.answer ol { list-style: decimal; }
+.answer li { margin: 0.3rem 0; }
+.answer li::marker { color: rgb(161 161 170); }
+.answer strong { font-weight: 600; }
+.answer h1, .answer h2, .answer h3 { font-weight: 600; margin: 1rem 0 0.4rem; }
+.answer table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.875rem; }
+.answer th, .answer td { border: 1px solid rgb(228 228 231); padding: 0.35rem 0.6rem; text-align: left; }
+@media (prefers-color-scheme: dark) {
+  .answer th, .answer td { border-color: rgb(63 63 70); }
 }

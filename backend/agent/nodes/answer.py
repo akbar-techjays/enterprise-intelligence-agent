@@ -70,6 +70,8 @@ def compose_answer(state: EnterpriseAgentState) -> dict:
                  "source_ids": pack.valid(c.source_ids), "resolution": pack.clean_text(c.resolution)}
                 for c in out.conflicts
                 if len(pack.valid(c.source_ids)) >= 2  # a conflict needs two cited sides
+                # current vs its own superseded version is history, not disagreement (shown as a superseded note)
+                and sum(pack.citation(i).get("status") != "superseded" for i in pack.valid(c.source_ids)) >= 2
             ]
             cited = pack.valid(cited_in(text) + [s for c in conflicts for s in c["source_ids"]])
             ans = {"answerable": out.answerable and bool(cited), "text": text, "cited": cited,

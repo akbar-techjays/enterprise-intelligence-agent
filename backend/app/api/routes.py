@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 
 from agent.graph import build_graph
@@ -34,9 +36,30 @@ def get_graph():
     return build_graph()
 
 
-def _run(query: str, access: AccessScope, project: str | None) -> AgentResponse:
-    start = time.perf_counter()
-    out = get_graph().invoke({"query": query, "access": access, "requested_project": project, "trace": []})
+def _details(out: dict) -> dict:
+    """Structured answer parts so the UI can render callouts instead of parsing text."""
+    ents = out.get("entities", {})
+    answer = out.get("answer") or {}
+    if ents.get("denied_projects") and out.get("clarification_required"):
+        kind = "refusal"
+    elif out.get("clarification_required"):
+        kind = "clarification" if out.get("intent") == "CLARIFICATION" else "no_evidence"
+    elif out.get("recommendation"):
+        kind = "recommendation"
+    else:
+        kind = "answer"
+    return {
+        "kind": kind,
+        "text": answer.get("text") if kind == "answer" else out.get("final_response", ""),
+        "conflicts": answer.get("conflicts", []) if kind == "answer" else [],
+        "open_questions": answer.get("open_questions", []) if kind == "answer" else [],
+        "searched": answer.get("searched", []),
+        "denied_projects": ents.get("denied_projects", []),
+        "unresolved_projects": ents.get("unresolved_projects", []),
+    }
+
+
+def _response(out: dict, latency_ms: int) -> AgentResponse:
     return AgentResponse(
         intent=out.get("intent", "UNKNOWN"),
         answer=out.get("final_response", ""),
@@ -46,15 +69,64 @@ def _run(query: str, access: AccessScope, project: str | None) -> AgentResponse:
         recommendation=out.get("recommendation"),
         requested_project=out.get("requested_project"),
         errors=out.get("errors", []),
-        latency_ms=int((time.perf_counter() - start) * 1000),
+        latency_ms=latency_ms,
+        details=_details(out),
         trace=out.get("trace", []),
     )
+
+
+def _state(query: str, access: AccessScope, project: str | None) -> dict:
+    return {"query": query, "access": access, "requested_project": project, "trace": []}
+
+
+def _run(query: str, access: AccessScope, project: str | None) -> AgentResponse:
+    start = time.perf_counter()
+    out = get_graph().invoke(_state(query, access, project))
+    return _response(out, int((time.perf_counter() - start) * 1000))
+
+
+def _sse(event: str, data: dict | str) -> str:
+    payload = data if isinstance(data, str) else json.dumps(data, default=str)
+    return f"event: {event}\ndata: {payload}\n\n"
+
+
+def _stream(query: str, access: AccessScope, project: str | None):
+    """Server-sent events: one `step` per graph node as it finishes, then `result` (or `error`)."""
+    start = time.perf_counter()
+    final: dict = {}
+    try:
+        for mode, chunk in get_graph().stream(_state(query, access, project), stream_mode=["updates", "values"]):
+            if mode == "updates":
+                for node, update in chunk.items():
+                    info = (update or {}).get("trace", [{}])
+                    yield _sse("step", {"node": node, "info": info[-1] if info else {},
+                                        "elapsed_ms": int((time.perf_counter() - start) * 1000)})
+            else:
+                final = chunk
+        yield _sse("result", _response(final, int((time.perf_counter() - start) * 1000)).model_dump())
+    except Exception as exc:  # surface the failure to the UI instead of a dropped connection
+        log.exception("stream failed")
+        yield _sse("error", {"message": f"{type(exc).__name__}: {exc}"[:500]})
+
+
+SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
 @router.get("/users")
 def list_dev_users():
     """Dev-only user switcher. Real auth replaces this (Week 2)."""
-    return [{"email": e, "role": s["role"]} for e, s in DEV_USERS.items()]
+    try:
+        with get_engine().connect() as conn:
+            rows = conn.execute(text(
+                """SELECT u.email, u.display_name, u.role,
+                          COALESCE(array_agg(p.slug ORDER BY p.slug) FILTER (WHERE p.slug IS NOT NULL), '{}') AS projects
+                   FROM users u LEFT JOIN project_members m ON m.user_id = u.id
+                   LEFT JOIN projects p ON p.id = m.project_id
+                   GROUP BY u.id ORDER BY u.email""")).mappings().all()
+        return [{"email": r["email"], "name": r["display_name"], "role": r["role"], "projects": list(r["projects"])}
+                for r in rows]
+    except Exception:
+        return [{"email": e, "name": None, "role": s["role"], "projects": s["project_ids"]} for e, s in DEV_USERS.items()]
 
 
 @router.get("/me")
@@ -115,8 +187,26 @@ def assistant_query(body: AssistantQuery, access: AccessScope = Depends(current_
     return _run(body.query, access, body.project_id)
 
 
+@router.post("/assistant/stream")
+def assistant_stream(body: AssistantQuery, access: AccessScope = Depends(current_access)):
+    return StreamingResponse(_stream(body.query, access, body.project_id), media_type="text/event-stream",
+                             headers=SSE_HEADERS)
+
+
+@router.post("/features/discover/stream")
+def discover_stream(body: FeatureDiscoveryRequest, access: AccessScope = Depends(current_access)):
+    if body.project_id not in access["project_ids"]:
+        raise HTTPException(status_code=403, detail=f"No access to {body.project_id}")
+    return StreamingResponse(_stream(_discover_query(body.requirement), access, body.project_id),
+                             media_type="text/event-stream", headers=SSE_HEADERS)
+
+
+def _discover_query(requirement: str) -> str:
+    return f"Have we built this before, and can we reuse it? {requirement}"
+
+
 @router.post("/features/discover", response_model=AgentResponse)
 def discover_features(body: FeatureDiscoveryRequest, access: AccessScope = Depends(current_access)):
     if body.project_id not in access["project_ids"]:
         raise HTTPException(status_code=403, detail=f"No access to {body.project_id}")
-    return _run(f"Have we built this before, and can we reuse it? {body.requirement}", access, body.project_id)
+    return _run(_discover_query(body.requirement), access, body.project_id)

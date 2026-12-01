@@ -6,7 +6,19 @@ LangGraph agent that answers policy questions and finds reusable features across
 - Dataset and trap index: [data/README.md](data/README.md)
 - Demo script: [docs/DEMO.md](docs/DEMO.md)
 
-## Run locally
+## Quick start (one command)
+
+Needs Docker (running), [uv](https://docs.astral.sh/uv/), Node.js 22+, and the Claude Code CLI logged in (`claude auth login`) for the LLM.
+
+```bash
+./scripts/dev.sh            # DB → index (first run) → SubAPI → API :8010 → UI :3010; Ctrl+C stops all
+./scripts/dev.sh --no-llm   # no LLM: keyword baseline + rule-based comparison
+./scripts/dev.sh --reindex  # rebuild the index (documents + feature catalog) first
+```
+
+Open http://localhost:3010. SubAPI is cloned next to this repo (`../subAPI`) on first run; logs go to `.run/logs/`.
+
+## Run locally (step by step)
 
 ```bash
 # 1. Database (pgvector, seeded with 1 org, 3 projects, 3 users) on port 5434
@@ -45,5 +57,5 @@ backend/ingestion/  parsers (md/pdf/docx/code), pipeline (hash dedupe, secrets, 
 database/schema.sql Postgres + pgvector schema and seed
 data/               synthetic policies, project docs, repos, golden_dataset.json
 evaluations/        evaluator.py, reports/
-frontend/           Next.js + TypeScript + Tailwind: Assistant (/), Feature Discovery (/discover), source viewer, user switcher
+frontend/           Next.js + TypeScript + Tailwind: Ask (/, chat with live progress), Find reusable work (/discover), source viewer, demo-user switcher
 ```

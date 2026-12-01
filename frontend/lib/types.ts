@@ -49,6 +49,18 @@ export type Recommendation = {
 
 export type TraceStep = { node: string; [k: string]: unknown };
 
+export type Conflict = { topic: string; positions: string[]; source_ids: string[]; resolution: string };
+
+export type AnswerDetails = {
+  kind: "answer" | "recommendation" | "clarification" | "no_evidence" | "refusal";
+  text: string;
+  conflicts: Conflict[];
+  open_questions: string[];
+  searched: string[];
+  denied_projects: string[];
+  unresolved_projects: string[];
+};
+
 export type AgentResponse = {
   intent: string;
   answer: string;
@@ -59,11 +71,15 @@ export type AgentResponse = {
   requested_project: string | null;
   errors: string[];
   latency_ms: number;
+  details: AnswerDetails | null;
   trace: TraceStep[];
 };
 
 export type Project = { id: string; name: string; domain: string; description?: string };
-export type DevUser = { email: string; role: string };
+export type DevUser = { email: string; role: string; name?: string | null; projects?: string[] };
+
+export type StepEvent = { node: string; info: Record<string, unknown>; elapsed_ms: number };
+export type Health = { status: string; llm_provider: string; llm_model: string; llm_configured: boolean; index_ready: boolean };
 
 export type ChunkView = {
   content: string;

@@ -1,6 +1,7 @@
-import type { AgentResponse, ChunkView, DevUser, Project } from "./types";
+import type { AgentResponse, ChunkView, DevUser, Health, Project, StepEvent } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8010";
+const UNREACHABLE = `Can't reach the agent API at ${API_URL}. Start everything with ./scripts/dev.sh and try again.`;
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -8,7 +9,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, user: string, init?: RequestInit): Promise<T> {
+async function request(path: string, user: string, init?: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
@@ -16,7 +17,7 @@ async function call<T>(path: string, user: string, init?: RequestInit): Promise<
       headers: { "Content-Type": "application/json", "X-User-Email": user, ...(init?.headers ?? {}) },
     });
   } catch {
-    throw new ApiError(0, `Can't reach the API at ${API_URL}. Is the backend running?`);
+    throw new ApiError(0, UNREACHABLE);
   }
   if (!res.ok) {
     let detail = res.statusText;
@@ -26,21 +27,53 @@ async function call<T>(path: string, user: string, init?: RequestInit): Promise<
     } catch {}
     throw new ApiError(res.status, detail);
   }
-  return res.json() as Promise<T>;
+  return res;
+}
+
+async function call<T>(path: string, user: string, init?: RequestInit): Promise<T> {
+  return (await request(path, user, init)).json() as Promise<T>;
+}
+
+/** POST that streams server-sent events: `step` per agent node, then `result` or `error`. */
+async function stream(
+  path: string,
+  user: string,
+  body: unknown,
+  onStep: (s: StepEvent) => void,
+  signal?: AbortSignal,
+): Promise<AgentResponse> {
+  const res = await request(path, user, { method: "POST", body: JSON.stringify(body), signal });
+  if (!res.body) throw new ApiError(0, "Streaming is not supported by this browser.");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1];
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      if (!event || !data) continue;
+      const payload = JSON.parse(data);
+      if (event === "step") onStep(payload as StepEvent);
+      else if (event === "result") return payload as AgentResponse;
+      else if (event === "error") throw new ApiError(500, `The agent hit an error: ${payload.message}`);
+    }
+  }
+  throw new ApiError(0, "The connection closed before the agent finished. Try again.");
 }
 
 export const api = {
+  health: () => call<Health>("/health", ""),
   users: () => call<DevUser[]>("/api/v1/users", ""),
   projects: (user: string) => call<Project[]>("/api/v1/projects", user),
-  ask: (user: string, query: string, projectId?: string) =>
-    call<AgentResponse>("/api/v1/assistant/query", user, {
-      method: "POST",
-      body: JSON.stringify({ query, project_id: projectId || null }),
-    }),
-  discover: (user: string, projectId: string, requirement: string) =>
-    call<AgentResponse>("/api/v1/features/discover", user, {
-      method: "POST",
-      body: JSON.stringify({ project_id: projectId, requirement }),
-    }),
+  ask: (user: string, query: string, projectId: string | undefined, onStep: (s: StepEvent) => void, signal?: AbortSignal) =>
+    stream("/api/v1/assistant/stream", user, { query, project_id: projectId || null }, onStep, signal),
+  discover: (user: string, projectId: string, requirement: string, onStep: (s: StepEvent) => void, signal?: AbortSignal) =>
+    stream("/api/v1/features/discover/stream", user, { project_id: projectId, requirement }, onStep, signal),
   chunk: (user: string, chunkId: string) => call<ChunkView>(`/api/v1/chunks/${chunkId}`, user),
 };

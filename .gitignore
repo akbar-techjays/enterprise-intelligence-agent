@@ -13,3 +13,7 @@ storage/
 .DS_Store
 # synthetic secret-exclusion test fixture is intentionally kept
 !data/github_repos/notification-service/.env
+.run/
+
+# Real company documents: never publish (public repo)
+data/policies/*.pdf

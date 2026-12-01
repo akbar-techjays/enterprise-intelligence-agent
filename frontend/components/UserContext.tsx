@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { DevUser, Project } from "@/lib/types";
+import type { DevUser, Health, Project } from "@/lib/types";
 
 const DEFAULT_USER = "engineer@northwind.example";
 const KEY = "eia.user";
@@ -11,36 +11,54 @@ type Ctx = {
   user: string;
   setUser: (email: string) => void;
   users: DevUser[];
+  currentUser: DevUser | undefined;
   projects: Project[];
-  projectsError: string | null;
+  projectName: (slug?: string | null) => string;
+  health: Health | null;
+  apiDown: boolean;
 };
 
 const UserContext = createContext<Ctx | null>(null);
+
+const KNOWN_NAMES: Record<string, string> = {
+  "project-a": "Customer Notification Platform",
+  "project-b": "E-commerce Platform",
+  "project-c": "HR Platform",
+};
+
+export function shortProject(slug?: string | null): string {
+  return slug ? slug.replace(/^project-/, "Project ").replace(/ (\w)$/, (_, c: string) => ` ${c.toUpperCase()}`) : "";
+}
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [user, setUserState] = useState(DEFAULT_USER);
   const [users, setUsers] = useState<DevUser[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [apiDown, setApiDown] = useState(false);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KEY);
       if (saved) setUserState(saved);
     } catch {}
+    const check = () =>
+      api
+        .health()
+        .then((h) => {
+          setHealth(h);
+          setApiDown(false);
+        })
+        .catch(() => setApiDown(true));
+    check();
     api.users().then(setUsers).catch(() => setUsers([]));
+    const t = setInterval(check, 15000);
+    return () => clearInterval(t);
   }, []);
 
   useEffect(() => {
-    setProjectsError(null);
-    api
-      .projects(user)
-      .then(setProjects)
-      .catch((e: Error) => {
-        setProjects([]);
-        setProjectsError(e.message);
-      });
-  }, [user]);
+    api.projects(user).then(setProjects).catch(() => setProjects([]));
+  }, [user, apiDown]);
 
   const setUser = (email: string) => {
     setUserState(email);
@@ -49,8 +67,21 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   };
 
+  const projectName = useCallback(
+    (slug?: string | null) => {
+      if (!slug) return "";
+      const name = projects.find((p) => p.id === slug)?.name ?? KNOWN_NAMES[slug];
+      return name ? `${name} (${shortProject(slug)})` : shortProject(slug);
+    },
+    [projects],
+  );
+
   return (
-    <UserContext.Provider value={{ user, setUser, users, projects, projectsError }}>{children}</UserContext.Provider>
+    <UserContext.Provider
+      value={{ user, setUser, users, currentUser: users.find((u) => u.email === user), projects, projectName, health, apiDown }}
+    >
+      {children}
+    </UserContext.Provider>
   );
 }
 

@@ -23,4 +23,5 @@ class AgentResponse(BaseModel):
     requested_project: str | None = None
     errors: list[str] = []
     latency_ms: int = 0
+    details: dict | None = None  # structured parts for the UI: kind, text, conflicts, open_questions, ...
     trace: list[dict]

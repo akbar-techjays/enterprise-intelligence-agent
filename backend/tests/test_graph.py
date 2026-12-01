@@ -102,3 +102,26 @@ def test_vague_feature_request_asks_for_clarification():
     assert specific["intent"] == "FEATURE_DISCOVERY"
     confident = classify_intent({**base, "intent_confidence": 0.85, "entities": {"capabilities": ["notification"], "projects": []}})
     assert confident["intent"] == "FEATURE_DISCOVERY"
+
+
+def test_stream_endpoint_emits_steps_then_result(monkeypatch):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from app.api import routes
+    from app.main import app
+
+    monkeypatch.setattr(routes, "get_graph", lambda: build_graph(FixtureRetriever()))
+    monkeypatch.setattr(routes, "current_access", lambda: ENGINEER)
+    app.dependency_overrides[routes.current_access] = lambda: ENGINEER
+    try:
+        with TestClient(app).stream("POST", "/api/v1/assistant/stream", json={"query": "What is our work from home policy?"}) as r:
+            body = "".join(r.iter_text())
+    finally:
+        app.dependency_overrides.clear()
+    events = [blk.split("\n") for blk in body.strip().split("\n\n")]
+    names = [e[0].removeprefix("event: ") for e in events]
+    assert names[0] == "step" and names[-1] == "result"
+    result = json.loads(events[-1][1].removeprefix("data: "))
+    assert result["details"]["kind"] == "answer" and result["citations"]
