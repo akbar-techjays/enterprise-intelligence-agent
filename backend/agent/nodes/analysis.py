@@ -1,0 +1,327 @@
+"""Feature matching, comparison, evidence verification and recommendation.
+
+Division of labour:
+  code   - which candidates exist, evidence status per capability, ranking, final guards
+  LLM    - reading the sources to explain similarities, gaps, risks, and proposing a recommendation
+The LLM proposal is checked after the call: unknown source ids are dropped, points without
+support are discarded, and a reuse recommendation is downgraded when the evidence is docs only.
+Without an LLM, the deterministic path produces the same output shape.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections import defaultdict
+from typing import Literal
+
+from pydantic import BaseModel
+
+from agent.capabilities import normalize_capabilities
+from agent.llm import get_llm, llm_available
+from agent.prompts import COMPARE_SYSTEM
+from agent.sources import SourcePack
+from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
+
+log = logging.getLogger(__name__)
+
+STATUS_ORDER = ["not_found", "candidate", "documented_only", "implementation_found", "tests_found", "production_verified"]
+STATUS_WEIGHT = {"production_verified": 1.0, "tests_found": 1.0, "implementation_found": 0.9,
+                 "documented_only": 0.3, "candidate": 0.1, "not_found": 0.0}
+MAX_CANDIDATES_FOR_LLM = 3
+REUSE = {"reuse_as_is", "extend"}
+
+
+def status_from_types(types: set[str | None]) -> str:
+    if "production" in types:
+        return "production_verified"
+    if "test" in types:
+        return "tests_found"
+    if types & {"implementation", "code"}:
+        return "implementation_found"
+    if types & {"documentation", "decision", "dependency", "readme", "project_document", "policy"}:
+        return "documented_only"
+    return "candidate"
+
+
+def _etype(source: dict) -> str | None:
+    c = source.get("citation", {})
+    return c.get("evidence_type") or c.get("source_type")
+
+
+# --------------------------------------------------------------------------- match
+
+def match_features(state: EnterpriseAgentState) -> dict:
+    """Group catalog features + retrieved hits by project; evidence status per wanted capability."""
+    requesting = state.get("requested_project")
+    wanted = set(normalize_capabilities(state.get("entities", {}).get("capabilities", [])))
+    wanted.discard("notification")  # umbrella term; the channels carry the meaning
+    by_project: dict[str, dict] = defaultdict(lambda: {"features": set(), "rows": [], "sources": []})
+
+    for f in state.get("related_features", []):
+        if f.get("project") == requesting:
+            continue
+        c = by_project[f["project"]]
+        c["features"].add(f.get("name"))
+        c["rows"].append(f)
+        c["sources"].append(f)
+
+    for hit in state.get("retrieved_code", []) + state.get("retrieved_documents", []):
+        proj = hit.get("citation", {}).get("project")
+        if proj and proj != requesting and proj in by_project:
+            by_project[proj]["sources"].append(hit)
+
+    candidates = []
+    for project, c in by_project.items():
+        have = set().union(*(set(r.get("capabilities", [])) for r in c["rows"]))
+        caps = wanted or (have - {"notification"})
+        cap_evidence = {}
+        for cap in sorted(caps):
+            rows = [r for r in c["rows"] if cap in r.get("capabilities", [])]
+            status = status_from_types({_etype(r) for r in rows}) if rows else "not_found"
+            cap_evidence[cap] = {
+                "status": status,
+                "paths": sorted({r["citation"]["path"] for r in rows if _etype(r) in {"implementation", "test"}})
+                or sorted({r["citation"]["path"] for r in rows})[:3],
+            }
+        score = sum(STATUS_WEIGHT[e["status"]] for e in cap_evidence.values()) / max(len(caps), 1)
+        candidates.append(
+            {
+                "project": project,
+                "feature": ", ".join(sorted(n for n in c["features"] if n)) or None,
+                "matched_capabilities": sorted(k for k, e in cap_evidence.items() if e["status"] != "not_found"),
+                "missing_capabilities": sorted(k for k, e in cap_evidence.items() if e["status"] == "not_found"),
+                "capability_evidence": cap_evidence,
+                "score": round(score, 3),
+                "sources": c["sources"],
+            }
+        )
+    candidates.sort(key=lambda c: c["score"], reverse=True)
+    return {"candidates": candidates, "trace": [{"node": "match_features", "candidates": len(candidates)}]}
+
+
+# --------------------------------------------------------------------------- compare (LLM)
+
+class Point(BaseModel):
+    point: str
+    source_ids: list[str]
+
+
+class CandidateAssessment(BaseModel):
+    project: str
+    similarities: list[Point]
+    gaps: list[Point]
+    risks: list[Point]
+    compatibility_questions: list[str]
+    recommendation: Literal["reuse_as_is", "extend", "reuse_pattern", "build_new", "investigate"]
+    rationale: str
+    next_steps: list[str]
+
+
+class ComparisonResult(BaseModel):
+    requirement_summary: str
+    assessments: list[CandidateAssessment]
+
+
+def _deterministic_comparison(candidates: list[dict]) -> list[dict]:
+    return [
+        {
+            "project": c["project"],
+            "feature": c["feature"],
+            "similarities": [{"point": f"{cap}: {e['status']}", "source_ids": []}
+                             for cap, e in c["capability_evidence"].items() if e["status"] != "not_found"],
+            "gaps": [{"point": f"{cap}: no evidence found", "source_ids": []} for cap in c["missing_capabilities"]],
+            "risks": [],
+            "compatibility_questions": ["Stack, auth and data-model compatibility not yet verified"],
+            "recommendation": "investigate",
+            "rationale": "Rule-based match on the feature catalog (no LLM configured).",
+            "next_steps": ["Engineering review of the cited modules before any reuse decision"],
+        }
+        for c in candidates
+    ]
+
+
+def _requirement_hits(state: EnterpriseAgentState) -> list[dict]:
+    requesting = state.get("requested_project")
+    wanted = {requesting} if requesting else set(state.get("entities", {}).get("projects", []))
+    hits = [h for h in state.get("retrieved_documents", []) if h.get("citation", {}).get("project") in wanted]
+    # Requirement documents first: they define what is needed.
+    return sorted(hits, key=lambda h: h["citation"].get("doc_type") != "requirement")
+
+
+def make_compare_implementations(retriever=None):
+    """Closure over the retriever so the comparison can read each candidate's own evidence files."""
+
+    def node(state: EnterpriseAgentState) -> dict:
+        return compare_implementations(state, retriever)
+
+    node.__name__ = "compare_implementations"
+    return node
+
+
+def _evidence_reads(candidate: dict, state: EnterpriseAgentState, retriever) -> list[dict]:
+    """Code/test chunks for the capability evidence files, so the model reads the implementation
+    instead of judging it from search snippets or a README."""
+    if retriever is None:
+        return []
+    paths = list(dict.fromkeys(p for e in candidate["capability_evidence"].values() for p in e["paths"]))[:5]
+    return retriever.read_files(paths, state["access"], max_chunks_per_file=2)
+
+
+def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict:
+    candidates = state.get("candidates", [])
+    if not candidates or not llm_available():
+        return {"comparison_results": _deterministic_comparison(candidates),
+                "trace": [{"node": "compare_implementations", "source": "rules", "results": len(candidates)}]}
+
+    pack = SourcePack()
+    req_ids = pack.add_all(_requirement_hits(state), limit=5)
+    blocks = []
+    top = candidates[:MAX_CANDIDATES_FOR_LLM]
+    for c in top:
+        reads = _evidence_reads(c, state, retriever)
+        ids = pack.add_all(reads, limit=5) + pack.add_all([s for s in c["sources"] if s.get("content")], limit=5)
+        facts = {cap: e["status"] for cap, e in c["capability_evidence"].items()}
+        blocks.append(
+            f'<candidate project="{c["project"]}" features="{c["feature"]}" source_ids="{",".join(ids)}">\n'
+            f"capability_evidence: {json.dumps(facts)}\n</candidate>"
+        )
+    prompt = (
+        f"<requirement>\n{state['query']}\n</requirement>\n"
+        f"Requirement source ids: {', '.join(req_ids) or 'none (use the requirement text only)'}\n\n"
+        + "\n".join(blocks)
+        + f"\n\n<sources>\n{pack.render()}\n</sources>"
+    )
+    try:
+        result = get_llm().structured(system=COMPARE_SYSTEM, user=prompt, schema=ComparisonResult)
+    except Exception as exc:  # model/gateway failure must not lose the deterministic answer
+        log.warning("compare_implementations LLM failed: %s", exc)
+        return {"comparison_results": _deterministic_comparison(candidates),
+                "errors": [f"compare_implementations: {type(exc).__name__}: {exc}"[:300]],
+                "trace": [{"node": "compare_implementations", "source": "rules_fallback"}]}
+
+    by_project = {c["project"]: c for c in top}
+    results, dropped = [], 0
+    for a in result.assessments:
+        if a.project not in by_project:
+            dropped += 1
+            continue
+
+        def keep(points: list[Point], require_ids: bool = True) -> list[dict]:
+            nonlocal dropped
+            out = []
+            for p in points:
+                ids = pack.valid(p.source_ids)
+                if ids or not require_ids:
+                    out.append({"point": pack.clean_text(p.point), "source_ids": ids})
+                else:
+                    dropped += 1
+            return out
+
+        results.append(
+            {
+                "project": a.project,
+                "feature": by_project[a.project]["feature"],
+                "similarities": keep(a.similarities),
+                "gaps": keep(a.gaps, require_ids=False),  # "no evidence of X" may have nothing to cite
+                "risks": keep(a.risks),
+                "compatibility_questions": a.compatibility_questions,
+                "recommendation": a.recommendation,
+                "rationale": pack.clean_text(a.rationale),
+                "next_steps": a.next_steps,
+            }
+        )
+    results += _deterministic_comparison([c for c in candidates if c["project"] not in {r["project"] for r in results}])
+    return {
+        "comparison_results": results,
+        "requirement_summary": result.requirement_summary,
+        "source_index": {sid: pack.citation(sid) for sid in [f"S{i}" for i in range(1, len(pack) + 1)]},
+        "trace": [{"node": "compare_implementations", "source": "llm", "results": len(results),
+                   "sources": len(pack), "dropped_unsupported_points": dropped}],
+    }
+
+
+# --------------------------------------------------------------------------- verify (rules only)
+
+def verify_evidence(state: EnterpriseAgentState) -> dict:
+    """Assign evidence-based status per candidate and decide sufficiency.
+
+    Rules (enforced here, not by the LLM):
+      - status comes only from evidence types actually retrieved
+      - every evidence item must carry a path; uncited hits are dropped
+      - superseded documents are flagged, not used as current
+    """
+    intent = Intent(state["intent"])
+    evidence: list[dict] = []
+
+    if intent in FEATURE_INTENTS:
+        for cand in state.get("candidates", []):
+            cited = [s for s in cand["sources"] if s.get("citation", {}).get("path")]
+            cand["evidence_status"] = status_from_types({_etype(s) for s in cited}) if cited else "candidate"
+            evidence.extend(s["citation"] for s in cited)
+        sufficient = any(c["evidence_status"] != "candidate" for c in state.get("candidates", []))
+    else:
+        hits = state.get("retrieved_policies", []) + state.get("retrieved_documents", []) + state.get("retrieved_code", [])
+        evidence = [h["citation"] for h in hits if h.get("citation", {}).get("path")]
+        sufficient = bool(evidence)
+
+    for e in evidence:
+        if e.get("status") == "superseded":
+            e["warning"] = "superseded — do not present as current"
+
+    return {
+        "evidence": evidence,
+        "evidence_sufficient": sufficient,
+        "trace": [{"node": "verify_evidence", "evidence": len(evidence), "sufficient": sufficient}],
+    }
+
+
+# --------------------------------------------------------------------------- recommend (rules over LLM output)
+
+def generate_recommendation(state: EnterpriseAgentState) -> dict:
+    comps = {c["project"]: c for c in state.get("comparison_results", [])}
+    index = state.get("source_index", {})
+    items, guards = [], []
+    for cand in state.get("candidates", []):
+        comp = comps.get(cand["project"], {})
+        status = cand.get("evidence_status", "candidate")
+        reco = comp.get("recommendation", "investigate")
+        notes = []
+        if reco in REUSE and STATUS_ORDER.index(status) < STATUS_ORDER.index("implementation_found"):
+            notes.append(f"Downgraded from {reco}: only {status} evidence, no implementation found.")
+            reco = "investigate"
+        if reco == "reuse_as_is" and cand.get("missing_capabilities"):
+            notes.append(f"Downgraded from reuse_as_is: no evidence for {', '.join(cand['missing_capabilities'])}.")
+            reco = "extend"
+        guards.extend(f"{cand['project']}: {n}" for n in notes)
+
+        used = {sid for key in ("similarities", "gaps", "risks") for p in comp.get(key, []) for sid in p["source_ids"]}
+        evidence = [index[s] for s in sorted(used, key=lambda s: int(s[1:])) if s in index]
+        evidence += [s["citation"] for s in cand["sources"]
+                     if s.get("citation", {}).get("path") and "capabilities" in s]  # catalog evidence files
+        items.append(
+            {
+                "project": cand["project"],
+                "feature": cand["feature"],
+                "score": cand["score"],
+                "evidence_status": status,
+                "capability_evidence": cand.get("capability_evidence", {}),
+                "recommendation": reco,
+                "rationale": comp.get("rationale"),
+                "guard_notes": notes,
+                "similarities": comp.get("similarities", []),
+                "gaps": comp.get("gaps", []),
+                "risks": comp.get("risks", []),
+                "compatibility_questions": comp.get("compatibility_questions", []),
+                "evidence": list({(e["path"], e.get("lines")): e for e in evidence}.values()),
+                "next_steps": comp.get("next_steps") or ["Engineering review of the cited modules before any reuse decision"],
+            }
+        )
+    rec = {"requirement": state["query"], "requirement_summary": state.get("requirement_summary"), "candidates": items}
+    return {"recommendation": rec,
+            "trace": [{"node": "generate_recommendation", "candidates": len(items), "guards_applied": len(guards)}]}
+
+
+def human_review(state: EnterpriseAgentState) -> dict:
+    """Week 1: mark as pending. Week 2: replace with langgraph `interrupt()` + checkpointer."""
+    return {"review_status": "pending", "trace": [{"node": "human_review", "status": "pending"}]}

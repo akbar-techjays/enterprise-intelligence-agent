@@ -1,0 +1,122 @@
+"""Final response assembly. Rendering is deterministic: the LLM supplies structured content,
+code supplies footnotes, status labels and warnings from source metadata."""
+
+from __future__ import annotations
+
+from agent.sources import footnote
+from agent.state import EnterpriseAgentState
+
+RECO_LABEL = {
+    "reuse_as_is": "Reuse as-is",
+    "extend": "Reuse and extend",
+    "reuse_pattern": "Reuse the design pattern, not the code",
+    "build_new": "Build new",
+    "investigate": "Investigate before deciding",
+}
+
+
+def ask_clarification(state: EnterpriseAgentState) -> dict:
+    denied = state.get("entities", {}).get("denied_projects", [])
+    answer = state.get("answer") or {}
+    if denied:
+        msg = (
+            f"You don't have access to {', '.join(denied)}, so I can't search it. "
+            "Ask the project owner for access, or rephrase for a project you can read."
+        )
+    elif state.get("intent") == "CLARIFICATION":
+        msg = state.get("clarification_question") or "Could you clarify which project or capability you mean?"
+    else:
+        msg = (
+            "I couldn't find enough evidence in the sources you can access to answer this reliably. "
+            "No matching documentation or implementation was found."
+        )
+        if answer.get("searched"):
+            msg += "\nSources checked: " + "; ".join(answer["searched"]) + "."
+    return {
+        "clarification_required": True,
+        "final_response": msg,
+        "citations": [],
+        "review_status": "not_required",
+        "trace": [{"node": "ask_clarification"}],
+    }
+
+
+def _points(points: list) -> list[str]:
+    out = []
+    for p in points:
+        if isinstance(p, str):
+            out.append(p)
+        else:
+            ids = f" [{', '.join(p['source_ids'])}]" if p.get("source_ids") else ""
+            out.append(p["point"] + ids)
+    return out
+
+
+def _render_recommendation(rec: dict, index: dict) -> tuple[str, list[dict]]:
+    lines = []
+    if rec.get("requirement_summary"):
+        lines += [f"Requirement: {rec['requirement_summary']}", ""]
+    for i, c in enumerate(rec["candidates"], start=1):
+        lines.append(f"{i}. {c['project']} — {c['feature']}")
+        lines.append(f"   Recommendation: {RECO_LABEL.get(c['recommendation'], c['recommendation'])} "
+                     f"(evidence: {c['evidence_status']}, match score {c['score']:.2f})")
+        for note in c.get("guard_notes", []):
+            lines.append(f"   Guard: {note}")
+        caps = c.get("capability_evidence", {})
+        if caps:
+            lines.append("   Capabilities: " + ", ".join(f"{k}={v['status']}" for k, v in caps.items()))
+        if c.get("rationale"):
+            lines.append(f"   Why: {c['rationale']}")
+        for label, key in (("Similar", "similarities"), ("Gaps", "gaps"), ("Risks", "risks")):
+            pts = _points(c.get(key, []))
+            if pts:
+                lines.append(f"   {label}:")
+                lines += [f"     - {p}" for p in pts]
+        if c.get("compatibility_questions"):
+            lines.append("   Open questions:")
+            lines += [f"     - {q}" for q in c["compatibility_questions"]]
+        lines.append("")
+    lines.append("Status: pending engineering review. Nothing here is approved for reuse yet.")
+
+    used = sorted({s for c in rec["candidates"] for k in ("similarities", "gaps", "risks")
+                   for p in c.get(k, []) if isinstance(p, dict) for s in p.get("source_ids", [])},
+                  key=lambda s: int(s[1:]))
+    cites = [index[s] for s in used if s in index]
+    if cites:
+        lines += ["", "Sources:"] + [footnote(c) for c in cites]
+    return "\n".join(lines), cites
+
+
+def format_response(state: EnterpriseAgentState) -> dict:
+    rec = state.get("recommendation")
+    answer = state.get("answer")
+    if rec:
+        text, cites = _render_recommendation(rec, state.get("source_index", {}))
+        # catalog evidence (file-level) is also returned so the UI can link every candidate's files
+        catalog = [e for c in rec["candidates"] for e in c.get("evidence", []) if "source_id" not in e]
+        citations = cites + list({(e["path"], e.get("lines")): e for e in catalog}.values())
+    elif answer:
+        parts = [answer["text"]]
+        for c in answer.get("conflicts", []):
+            parts.append(f"\nConflict — {c['topic']}:")
+            parts += [f"  - {p}" for p in c["positions"]]
+            parts.append(f"  Resolution: {c['resolution']}")
+        if answer.get("open_questions"):
+            parts.append("\nOpen questions:")
+            parts += [f"  - {q}" for q in answer["open_questions"]]
+        superseded = [c for c in answer["citations"] if c.get("status") == "superseded"]
+        for c in superseded:
+            parts.append(f"\nNote: [{c['source_id']}] {c.get('title')} is superseded"
+                         f"{' by ' + c['superseded_by'] if c.get('superseded_by') else ''}; it is not the current rule.")
+        if answer["citations"]:
+            parts += ["\nSources:"] + [footnote(c) for c in answer["citations"]]
+        text, citations = "\n".join(parts), answer["citations"]
+    else:
+        text, citations = "No answer was produced.", []
+    return {
+        "final_response": text,
+        "citations": citations,
+        "clarification_required": False,
+        "review_status": state.get("review_status", "not_required"),
+        "trace": [{"node": "format_response"}],
+    }

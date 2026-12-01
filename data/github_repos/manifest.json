@@ -1,0 +1,39 @@
+{
+  "organization": "northwind-labs-synthetic",
+  "note": "Synthetic demo repositories for the fictional company Northwind Labs. Plain folders, not git repos.",
+  "repositories": [
+    {
+      "name": "notification-service",
+      "project_id": "project-a",
+      "repo_url": "https://github.com/northwind-labs-synthetic/notification-service",
+      "default_branch": "main",
+      "commit_sha": "7aa3bfb5e2512a1b8769779014b998df02d29ac9",
+      "language": "Python",
+      "local_path": "github_repos/notification-service",
+      "last_commit_date": "2025-09-02",
+      "exclude_from_index": [".env"]
+    },
+    {
+      "name": "storefront",
+      "project_id": "project-b",
+      "repo_url": "https://github.com/northwind-labs-synthetic/storefront",
+      "default_branch": "main",
+      "commit_sha": "190478979c564f45c100da318dc29e9326f6efe1",
+      "language": "TypeScript",
+      "local_path": "github_repos/storefront",
+      "last_commit_date": "2026-10-28",
+      "exclude_from_index": []
+    },
+    {
+      "name": "hr-portal",
+      "project_id": "project-c",
+      "repo_url": "https://github.com/northwind-labs-synthetic/hr-portal",
+      "default_branch": "main",
+      "commit_sha": "cc13d21647fc6b579c283aa215c3b828fb841497",
+      "language": "Python",
+      "local_path": "github_repos/hr-portal",
+      "last_commit_date": "2025-12-03",
+      "exclude_from_index": []
+    }
+  ]
+}

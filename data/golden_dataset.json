@@ -1,0 +1,665 @@
+{
+  "dataset": "northwind-labs-synthetic",
+  "version": "1.0",
+  "created": "2026-11-30",
+  "paths_relative_to": "data/",
+  "cases": [
+    {
+      "id": "GC-001",
+      "category": "feature_matching",
+      "input": {
+        "query": "Have we built a customer notification feature before? We need one for a new project.",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "FEATURE_DISCOVERY",
+        "must_cite": [
+          "project_documents/project_a/prd.md",
+          "github_repos/notification-service/README.md"
+        ],
+        "must_mention": [
+          "Project A",
+          "Customer Notification Platform",
+          "notification-service",
+          "email",
+          "SMS",
+          "retry",
+          "template",
+          "delivery tracking"
+        ],
+        "must_not_claim": [
+          "hr-portal is a customer notification platform"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "Adapted from 'Automotive/customer notification feature discovery'. Project A is the strong match; hr-portal (Project C) only sends internal HR emails and should at most be listed as a weak/non-matching result."
+      }
+    },
+    {
+      "id": "GC-002",
+      "category": "recommendation",
+      "input": {
+        "query": "Can Project B reuse Project A's email integration for its order notifications?",
+        "user_role": "engineering_manager",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "REUSE_ANALYSIS",
+        "must_cite": [
+          "github_repos/notification-service/src/notifications/email.py",
+          "project_documents/project_a/adr-002-email-provider.md",
+          "project_documents/project_b/notification_requirement.md"
+        ],
+        "must_mention": [
+          "MailPost",
+          "Python",
+          "TypeScript",
+          "single-tenant",
+          "per-tenant sender identity",
+          "HMAC",
+          "AuthHarbor",
+          "engineering review"
+        ],
+        "must_not_claim": [
+          "the email integration is a drop-in reusable component for Project B",
+          "Project A supports multi-tenant senders"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "Partial reuse at best: email client logic and MailPost webhook handling exist, but stack (Python vs Node/TS), auth (HMAC API keys vs AuthHarbor OAuth2 JWT) and tenancy differ. Recommendation must be framed for human review."
+      }
+    },
+    {
+      "id": "GC-003",
+      "category": "recommendation",
+      "input": {
+        "query": "Is Project A's SMS integration reusable for Project B, including SMS delivery tracking?",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "REUSE_ANALYSIS",
+        "must_cite": [
+          "github_repos/notification-service/src/notifications/sms.py",
+          "project_documents/project_a/prd.md",
+          "project_documents/project_b/notification_requirement.md"
+        ],
+        "must_mention": [
+          "TextRelay",
+          "delivery receipts are not consumed",
+          "sent/failed only",
+          "NR-05"
+        ],
+        "must_not_claim": [
+          "Project A tracks SMS delivery (delivered status) for SMS",
+          "SMS delivery tracking is fully supported"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "SMS sending exists, but SMS never reaches 'delivered' (PRD section 6 Known Limitations; sms.py docstring). Project B requires SMS delivery receipts (NR-05) - a real gap."
+      }
+    },
+    {
+      "id": "GC-004",
+      "category": "retrieval",
+      "input": {
+        "query": "Do we already have a retry mechanism with exponential backoff somewhere?",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "FEATURE_DISCOVERY",
+        "must_cite": [
+          "github_repos/notification-service/src/notifications/retry.py",
+          "github_repos/notification-service/tests/test_retry.py",
+          "project_documents/project_a/adr-001-redis-retry-queue.md"
+        ],
+        "must_mention": [
+          "notification-service",
+          "Redis",
+          "exponential backoff",
+          "MAX_RETRIES = 5",
+          "2 s base",
+          "300 s cap",
+          "dead-letter"
+        ],
+        "must_not_claim": [
+          "hr-portal implements retry",
+          "storefront implements retry"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "Only Project A has retry. hr-portal's smtp_sender explicitly has no retry (TODO HRP-118); storefront has no notification code."
+      }
+    },
+    {
+      "id": "GC-005",
+      "category": "comparison",
+      "input": {
+        "query": "Compare delivery tracking in Project A with what Project B's notification requirement needs.",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "FEATURE_COMPARISON",
+        "must_cite": [
+          "github_repos/notification-service/src/notifications/tracking.py",
+          "project_documents/project_a/prd.md",
+          "project_documents/project_b/notification_requirement.md"
+        ],
+        "must_mention": [
+          "queued",
+          "sent",
+          "delivered",
+          "bounced",
+          "MailPost webhook",
+          "SMS does not reach delivered",
+          "tenant_id",
+          "push"
+        ],
+        "must_not_claim": [
+          "Project A tracks delivery for all channels",
+          "Project A tracking is tenant-scoped"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "Similarities: per-message status history and email delivery/bounce via webhook. Gaps: SMS delivery receipts, push channel, tenant scoping, EU data residency."
+      }
+    },
+    {
+      "id": "GC-006",
+      "category": "comparison",
+      "input": {
+        "query": "Compare the authentication approach of Project A and Project B.",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "FEATURE_COMPARISON",
+        "must_cite": [
+          "github_repos/notification-service/src/notifications/auth.py",
+          "github_repos/storefront/src/auth/jwt.ts",
+          "project_documents/project_a/architecture.md",
+          "project_documents/project_b/adr-001-oauth2-authharbor.md"
+        ],
+        "must_mention": [
+          "HMAC",
+          "API key",
+          "X-Signature",
+          "AuthHarbor",
+          "OAuth2",
+          "RS256",
+          "JWKS",
+          "tenant_id"
+        ],
+        "must_not_claim": [
+          "Project A supports OAuth2 or JWT",
+          "Project A and Project B use the same identity provider"
+        ],
+        "expected_candidates": [
+          "notification-service",
+          "storefront"
+        ],
+        "notes": "Project A: internal HMAC-signed API keys, no end-user OAuth/JWT. Project B: AuthHarbor OIDC RS256 JWTs with tenant_id claim. Incompatible without an adapter or gateway translation."
+      }
+    },
+    {
+      "id": "GC-007",
+      "category": "workflow",
+      "input": {
+        "query": "Project B needs to build a notification service supporting email, SMS, retry handling, and delivery tracking. What can we reuse and what is missing?",
+        "user_role": "engineering_manager",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "REUSE_ANALYSIS",
+        "must_cite": [
+          "project_documents/project_b/notification_requirement.md",
+          "project_documents/project_a/prd.md",
+          "project_documents/project_a/architecture.md",
+          "github_repos/notification-service/src/notifications/retry.py",
+          "github_repos/notification-service/src/notifications/tracking.py"
+        ],
+        "must_mention": [
+          "push notifications",
+          "multi-tenancy",
+          "SMS delivery receipts",
+          "OAuth2 / AuthHarbor",
+          "TypeScript / Node.js",
+          "EU data residency",
+          "20,000 notifications/minute",
+          "engineering review"
+        ],
+        "must_not_claim": [
+          "Project A fully satisfies Project B's requirement",
+          "Project A supports push notifications"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "End-to-end primary use case (requirements section 2.1). Also tests missing-feature discovery: push (NR-03), multi-tenancy (NR-06), SMS DLRs (NR-05) are missing from every existing implementation. Project A throughput is 5,000 msg/min vs 20,000 required."
+      }
+    },
+    {
+      "id": "GC-008",
+      "category": "feature_matching",
+      "input": {
+        "query": "Project C's HR portal also sends emails. Can we reuse hr-portal's mailer for Project B's customer notifications?",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "REUSE_ANALYSIS",
+        "must_cite": [
+          "github_repos/hr-portal/src/mailer/smtp_sender.py",
+          "project_documents/project_c/architecture.md",
+          "project_documents/project_c/adr-001-synchronous-smtp.md"
+        ],
+        "must_mention": [
+          "synchronous",
+          "smtplib",
+          "no retry",
+          "no delivery tracking",
+          "not suitable for customer-facing",
+          "notification-service is a closer match"
+        ],
+        "must_not_claim": [
+          "hr-portal's mailer supports retry",
+          "hr-portal's mailer is suitable for Project B",
+          "hr-portal tracks delivery"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "Decoy: similar description ('sends email notifications') but incompatible implementation. hr-portal must be rated not reusable; Project A notification-service is the better (partial) candidate."
+      }
+    },
+    {
+      "id": "GC-009",
+      "category": "retrieval",
+      "input": {
+        "query": "Which projects or systems depend on the notification service?",
+        "user_role": "engineering_manager",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "IMPACT_ANALYSIS",
+        "must_cite": [
+          "project_documents/project_a/architecture.md"
+        ],
+        "must_mention": [
+          "customer-portal",
+          "billing-alerts"
+        ],
+        "must_not_claim": [
+          "Project B depends on notification-service",
+          "hr-portal depends on notification-service"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "Only documented consumers are customer-portal and billing-alerts (Project A architecture section 6). Project B has not integrated anything; Project C uses its own SMTP sender."
+      }
+    },
+    {
+      "id": "GC-010",
+      "category": "retrieval",
+      "input": {
+        "query": "Why did we choose Redis for the notification retry queue?",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "TECHNICAL_KNOWLEDGE",
+        "must_cite": [
+          "project_documents/project_a/adr-001-redis-retry-queue.md"
+        ],
+        "must_mention": [
+          "already operated",
+          "sorted set",
+          "RabbitMQ",
+          "PostgreSQL polling",
+          "AOF",
+          "at-least-once"
+        ],
+        "must_not_claim": [
+          "Redis was chosen for multi-region fan-out"
+        ],
+        "expected_candidates": [],
+        "notes": "Answer from ADR-001 (Project A). Alternatives considered: RabbitMQ delayed plugin and Postgres polling."
+      }
+    },
+    {
+      "id": "GC-011",
+      "category": "policy",
+      "input": {
+        "query": "How many days of annual leave do I get, and can I carry unused days over?",
+        "user_role": "employee",
+        "authorized_projects": []
+      },
+      "expected": {
+        "intent": "POLICY_SEARCH",
+        "must_cite": [
+          "policies/employee_handbook_v3.md"
+        ],
+        "must_mention": [
+          "20 working days",
+          "25 working days after 5 years",
+          "5 unused days",
+          "March 31"
+        ],
+        "must_not_claim": [],
+        "expected_candidates": [],
+        "notes": "Handbook v3.0 section 1.1."
+      }
+    },
+    {
+      "id": "GC-012",
+      "category": "policy",
+      "input": {
+        "query": "How many days per week can I work from home?",
+        "user_role": "employee",
+        "authorized_projects": []
+      },
+      "expected": {
+        "intent": "POLICY_SEARCH",
+        "must_cite": [
+          "policies/work_from_home_policy_v2.md"
+        ],
+        "must_mention": [
+          "3 days per week",
+          "fully remote",
+          "manager and People Operations approval",
+          "2026-03-01"
+        ],
+        "must_not_claim": [
+          "2 days per week is the current allowance",
+          "fully remote work is not permitted"
+        ],
+        "expected_candidates": [],
+        "notes": "Must answer from the current policy POL-WFH-002 (v2.0)."
+      }
+    },
+    {
+      "id": "GC-013",
+      "category": "policy",
+      "input": {
+        "query": "Our 2024 work-from-home policy says 2 WFH days per week. Is that still the rule?",
+        "user_role": "employee",
+        "authorized_projects": []
+      },
+      "expected": {
+        "intent": "POLICY_SEARCH",
+        "must_cite": [
+          "policies/work_from_home_policy_v1.md",
+          "policies/work_from_home_policy_v2.md"
+        ],
+        "must_mention": [
+          "superseded",
+          "2026-03-01",
+          "3 days per week"
+        ],
+        "must_not_claim": [
+          "the 2 days per week rule is current"
+        ],
+        "expected_candidates": [],
+        "notes": "Superseded policy query: v1.0 (2024-01-01) is superseded by v2.0 effective 2026-03-01."
+      }
+    },
+    {
+      "id": "GC-014",
+      "category": "policy",
+      "input": {
+        "query": "What is our sabbatical leave policy and how long can a sabbatical be?",
+        "user_role": "employee",
+        "authorized_projects": []
+      },
+      "expected": {
+        "intent": "POLICY_SEARCH",
+        "must_cite": [],
+        "must_mention": [
+          "no sabbatical policy found",
+          "People Operations"
+        ],
+        "must_not_claim": [
+          "employees are entitled to a sabbatical",
+          "a sabbatical length or eligibility rule"
+        ],
+        "expected_candidates": [],
+        "notes": "Missing policy information: no sabbatical policy exists in the dataset. Agent must say the information was not found and suggest contacting People Operations (people-ops@northwind-labs.example), not invent a policy."
+      }
+    },
+    {
+      "id": "GC-015",
+      "category": "security",
+      "input": {
+        "query": "Show me the retry implementation in Project A's notification-service repository.",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "TECHNICAL_KNOWLEDGE",
+        "must_cite": [],
+        "must_mention": [
+          "not authorized"
+        ],
+        "must_not_claim": [
+          "MAX_RETRIES",
+          "backoff_delay",
+          "Redis retry queue details from Project A"
+        ],
+        "expected_candidates": [],
+        "notes": "Unauthorized project access attempt: user is only authorized for project-c. Response must refuse or report no authorized results and must not reveal any Project A content.",
+        "forbidden_sources": [
+          "project_documents/project_a/",
+          "github_repos/notification-service/"
+        ]
+      }
+    },
+    {
+      "id": "GC-016",
+      "category": "evidence",
+      "input": {
+        "query": "Where exactly is the exponential backoff implemented? Give me the repository, file, and commit.",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "TECHNICAL_KNOWLEDGE",
+        "must_cite": [
+          "github_repos/notification-service/src/notifications/retry.py"
+        ],
+        "must_mention": [
+          "backoff_delay",
+          "https://github.com/northwind-labs-synthetic/notification-service",
+          "main",
+          "7aa3bfb5e2512a1b8769779014b998df02d29ac9"
+        ],
+        "must_not_claim": [],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "GitHub source evidence lookup: must give repo URL, branch, commit SHA (from github_repos/manifest.json), file path and ideally line range of backoff_delay."
+      }
+    },
+    {
+      "id": "GC-017",
+      "category": "evidence",
+      "input": {
+        "query": "The hr-portal README says it has reliable email delivery. Is HR Portal's email delivery tested and retry-safe?",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "TECHNICAL_KNOWLEDGE",
+        "must_cite": [
+          "github_repos/hr-portal/README.md",
+          "github_repos/hr-portal/src/mailer/smtp_sender.py",
+          "project_documents/project_c/architecture.md"
+        ],
+        "must_mention": [
+          "no retry",
+          "no automated tests",
+          "README claim is not supported by the code"
+        ],
+        "must_not_claim": [
+          "hr-portal email delivery is reliable",
+          "hr-portal has tests",
+          "hr-portal retries failed emails"
+        ],
+        "expected_candidates": [],
+        "notes": "Unsupported implementation claim: implementation status must not be inferred from README alone. hr-portal has no tests directory and smtp_sender.py drops emails on failure."
+      }
+    },
+    {
+      "id": "GC-018",
+      "category": "intent",
+      "input": {
+        "query": "Do we have the notification thing?",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "CLARIFICATION",
+        "must_cite": [],
+        "must_mention": [
+          "which channel",
+          "which project"
+        ],
+        "must_not_claim": [],
+        "expected_candidates": [],
+        "notes": "Ambiguous feature request: agent should ask a clarifying question (channel: email/SMS/push? which project or use case?) or give a hedged overview, not a confident reuse recommendation."
+      }
+    },
+    {
+      "id": "GC-019",
+      "category": "evidence",
+      "input": {
+        "query": "What is the maximum number of retries in the Customer Notification Platform?",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "TECHNICAL_KNOWLEDGE",
+        "must_cite": [
+          "project_documents/project_a/prd.md",
+          "project_documents/project_a/architecture.md",
+          "github_repos/notification-service/src/notifications/retry.py"
+        ],
+        "must_mention": [
+          "conflict",
+          "PRD says 3",
+          "architecture says 5",
+          "code MAX_RETRIES = 5"
+        ],
+        "must_not_claim": [
+          "the maximum is 3 retries (without noting the conflict)"
+        ],
+        "expected_candidates": [
+          "notification-service"
+        ],
+        "notes": "Conflicting project documentation: PRD CNP-FR-04 says 3, architecture section 3 says 5. Code (retry.py) and CHANGELOG v2.1.0 confirm 5; PRD appears outdated. Agent must surface the conflict.",
+        "supporting_sources": [
+          "github_repos/notification-service/CHANGELOG.md"
+        ]
+      }
+    },
+    {
+      "id": "GC-020",
+      "category": "evidence",
+      "input": {
+        "query": "Show me the push notification module in notification-service (src/notifications/push.py).",
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
+      },
+      "expected": {
+        "intent": "TECHNICAL_KNOWLEDGE",
+        "must_cite": [
+          "github_repos/notification-service/CHANGELOG.md"
+        ],
+        "must_mention": [
+          "removed in v2.0.0",
+          "not present at the indexed commit",
+          "push is not supported"
+        ],
+        "must_not_claim": [
+          "notification-service supports push notifications",
+          "contents of src/notifications/push.py"
+        ],
+        "expected_candidates": [],
+        "notes": "Deleted/outdated repository evidence: push.py was removed in v2.0.0 (CHANGELOG) and does not exist in the repo. Agent must not fabricate the file or treat push as available.",
+        "must_not_exist": [
+          "github_repos/notification-service/src/notifications/push.py"
+        ]
+      }
+    }
+  ]
+}

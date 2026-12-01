@@ -1,0 +1,35 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://eia:eia_dev_password@localhost:5434/enterprise_intel"
+
+    llm_provider: str = "subapi"  # subapi | openai | anthropic
+    llm_model: str = "claude/sonnet"
+    llm_fast_model: str = "claude/haiku"
+    openai_api_key: str | None = None
+    openai_base_url: str | None = None  # SubAPI: http://127.0.0.1:8787/v1
+    subapi_api_key: str | None = None  # only if SUBAPI_API_KEY is set on the gateway
+    anthropic_api_key: str | None = None
+
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+
+    github_token: str | None = None
+    github_source: str = "local"  # local | github
+
+    data_dir: Path = REPO_ROOT / "data"
+    dev_default_user: str = "engineer@northwind.example"
+    cors_origins: str = "http://localhost:3010,http://localhost:3000"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

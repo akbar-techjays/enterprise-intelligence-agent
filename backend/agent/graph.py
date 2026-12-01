@@ -1,0 +1,108 @@
+"""LangGraph workflow — one orchestrated graph with specialised nodes (PRD §7.4).
+
+  START -> understand_query -> classify_intent -> check_permissions -> [route by intent]
+     POLICY_SEARCH                     -> retrieve_policies ---------------------------------> verify_evidence
+     PROJECT_SEARCH / TECHNICAL        -> retrieve_projects -> search_github ----------------> verify_evidence
+     FEATURE_* / REUSE / IMPACT        -> retrieve_projects -> search_github -> match_features
+                                          -> compare_implementations (LLM) --------------------> verify_evidence
+     CLARIFICATION or denied-only      -> ask_clarification -> END
+  verify_evidence -> insufficient? ask_clarification -> END
+                  -> feature intents: generate_recommendation -> human_review -> format_response -> END
+                  -> otherwise: compose_answer (LLM) -> unanswerable? ask_clarification : format_response -> END
+"""
+
+from __future__ import annotations
+
+from langgraph.graph import END, START, StateGraph
+
+from agent.nodes.access import check_permissions
+from agent.nodes.analysis import (
+    make_compare_implementations,
+    generate_recommendation,
+    human_review,
+    match_features,
+    verify_evidence,
+)
+from agent.nodes.answer import compose_answer
+from agent.nodes.response import ask_clarification, format_response
+from agent.nodes.retrieval import (
+    make_retrieve_policies,
+    make_retrieve_projects,
+    make_search_github,
+)
+from agent.nodes.understanding import classify_intent, understand_query
+from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
+from agent.tools.retriever import KnowledgeRetriever, NullRetriever
+
+
+def route_after_permissions(state: EnterpriseAgentState) -> str:
+    intent = Intent(state["intent"])
+    ents = state.get("entities", {})
+    # Asked only about projects the user can't read -> refuse without retrieving.
+    if ents.get("denied_projects") and not ents.get("projects"):
+        return "ask_clarification"
+    if intent == Intent.CLARIFICATION:
+        return "ask_clarification"
+    if intent == Intent.POLICY_SEARCH:
+        return "retrieve_policies"
+    return "retrieve_projects"
+
+
+def route_after_github(state: EnterpriseAgentState) -> str:
+    return "match_features" if Intent(state["intent"]) in FEATURE_INTENTS else "verify_evidence"
+
+
+def route_after_verify(state: EnterpriseAgentState) -> str:
+    if not state.get("evidence_sufficient"):
+        return "ask_clarification"
+    return "generate_recommendation" if Intent(state["intent"]) in FEATURE_INTENTS else "compose_answer"
+
+
+def route_after_answer(state: EnterpriseAgentState) -> str:
+    return "format_response" if state.get("answer", {}).get("answerable") else "ask_clarification"
+
+
+def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
+    retriever = retriever or NullRetriever()
+    g = StateGraph(EnterpriseAgentState)
+
+    g.add_node("understand_query", understand_query)
+    g.add_node("classify_intent", classify_intent)
+    g.add_node("check_permissions", check_permissions)
+    g.add_node("retrieve_policies", make_retrieve_policies(retriever))
+    g.add_node("retrieve_projects", make_retrieve_projects(retriever))
+    g.add_node("search_github", make_search_github(retriever))
+    g.add_node("match_features", match_features)
+    g.add_node("compare_implementations", make_compare_implementations(retriever))
+    g.add_node("verify_evidence", verify_evidence)
+    g.add_node("generate_recommendation", generate_recommendation)
+    g.add_node("human_review", human_review)
+    g.add_node("compose_answer", compose_answer)
+    g.add_node("ask_clarification", ask_clarification)
+    g.add_node("format_response", format_response)
+
+    g.add_edge(START, "understand_query")
+    g.add_edge("understand_query", "classify_intent")
+    g.add_edge("classify_intent", "check_permissions")
+    g.add_conditional_edges(
+        "check_permissions",
+        route_after_permissions,
+        ["ask_clarification", "retrieve_policies", "retrieve_projects"],
+    )
+    g.add_edge("retrieve_policies", "verify_evidence")
+    g.add_edge("retrieve_projects", "search_github")
+    g.add_conditional_edges("search_github", route_after_github, ["match_features", "verify_evidence"])
+    g.add_edge("match_features", "compare_implementations")
+    g.add_edge("compare_implementations", "verify_evidence")
+    g.add_conditional_edges(
+        "verify_evidence",
+        route_after_verify,
+        ["ask_clarification", "generate_recommendation", "compose_answer"],
+    )
+    g.add_conditional_edges("compose_answer", route_after_answer, ["format_response", "ask_clarification"])
+    g.add_edge("generate_recommendation", "human_review")
+    g.add_edge("human_review", "format_response")
+    g.add_edge("ask_clarification", END)
+    g.add_edge("format_response", END)
+
+    return g.compile(checkpointer=checkpointer)

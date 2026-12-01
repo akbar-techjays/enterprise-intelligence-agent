@@ -1,0 +1,104 @@
+"""Offline graph tests (no LLM key, fixture retriever). Run: uv run pytest"""
+
+import os
+
+import pytest
+
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["OPENAI_BASE_URL"] = ""
+
+from agent.graph import build_graph
+from app.core.auth import DEV_USERS
+
+ENGINEER = DEV_USERS["engineer@northwind.example"]
+HR_DEV = DEV_USERS["hr.dev@northwind.example"]
+
+
+class FixtureRetriever:
+    """Tiny in-memory stand-in honouring the access contract."""
+
+    FEATURES = [
+        {"project": "project-a", "name": "Notification Service", "capabilities": ["email", "sms", "retry", "delivery_tracking", "notification"],
+         "citation": {"source_type": "code", "evidence_type": "implementation", "project": "project-a",
+                      "path": "github_repos/notification-service/src/notifications/retry.py", "title": "retry.py"}},
+        {"project": "project-c", "name": "SMTP Mailer", "capabilities": ["email", "notification"],
+         "citation": {"source_type": "readme", "evidence_type": "documentation", "project": "project-c",
+                      "path": "github_repos/hr-portal/README.md", "title": "hr-portal README"}},
+    ]
+
+    def search_policies(self, query, access, k=6):
+        return [{"content": "3 WFH days", "citation": {"source_type": "policy", "title": "WFH Policy v2",
+                 "path": "policies/work_from_home_policy_v2.md", "status": "current"}}]
+
+    def search_project_docs(self, query, access, projects=None, k=8):
+        return []
+
+    def search_code(self, query, access, projects=None, k=8):
+        return []
+
+    def find_features(self, capabilities, access, exclude_project=None):
+        return [f for f in self.FEATURES if f["project"] in access["project_ids"]]
+
+
+@pytest.fixture
+def graph():
+    return build_graph(FixtureRetriever())
+
+
+def run(graph, query, access=ENGINEER, project=None):
+    return graph.invoke({"query": query, "access": access, "requested_project": project, "trace": []})
+
+
+def test_policy_question_cites_current_policy(graph):
+    out = run(graph, "What is our work from home policy?")
+    assert out["intent"] == "POLICY_SEARCH"
+    assert out["citations"][0]["path"].endswith("work_from_home_policy_v2.md")
+
+
+def test_feature_discovery_ranks_project_a_and_marks_c_documented_only(graph):
+    out = run(graph, "Build a notification service with email, SMS, retry handling and delivery tracking", project="project-b")
+    cands = {c["project"]: c for c in out["recommendation"]["candidates"]}
+    assert out["recommendation"]["candidates"][0]["project"] == "project-a"
+    assert cands["project-a"]["evidence_status"] == "implementation_found"
+    assert cands["project-c"]["evidence_status"] == "documented_only"  # README alone != implementation
+    assert out["review_status"] == "pending"
+
+
+def test_unauthorized_project_is_refused_without_retrieval(graph):
+    out = run(graph, "Show me the retry code in Project A", access=HR_DEV)
+    assert out["clarification_required"]
+    assert "access" in out["final_response"]
+    assert not any(t["node"].startswith(("retrieve", "search")) for t in out["trace"])
+
+
+def test_no_evidence_says_so():
+    out = run(build_graph(), "Have we implemented retry handling before?")
+    assert out["clarification_required"]
+    assert "evidence" in out["final_response"]
+
+
+def test_repo_and_product_names_resolve_to_projects():
+    from agent.projects import resolve_projects
+
+    assert resolve_projects(["notification-service", "HR Portal", "Project B", "mystery-app"]) == (
+        ["project-a", "project-c", "project-b"], ["mystery-app"])
+
+
+def test_repo_name_in_query_is_not_treated_as_denied(graph):
+    out = run(graph, "Show the retry code in hr-portal", access=HR_DEV)
+    assert not out["entities"]["denied_projects"]
+    out = run(graph, "Show the retry code in notification-service", access=HR_DEV)
+    assert out["entities"]["denied_projects"] == ["project-a"]
+
+
+def test_vague_feature_request_asks_for_clarification():
+    from agent.nodes.understanding import classify_intent
+
+    base = {"intent": "FEATURE_DISCOVERY", "requested_project": None, "trace": []}
+    vague = classify_intent({**base, "intent_confidence": 0.6, "entities": {"capabilities": ["notification"], "projects": []}})
+    assert vague["intent"] == "CLARIFICATION" and vague["clarification_question"]
+    specific = classify_intent({**base, "intent_confidence": 0.6, "entities": {"capabilities": ["sms"], "projects": []}})
+    assert specific["intent"] == "FEATURE_DISCOVERY"
+    confident = classify_intent({**base, "intent_confidence": 0.85, "entities": {"capabilities": ["notification"], "projects": []}})
+    assert confident["intent"] == "FEATURE_DISCOVERY"

@@ -1,0 +1,90 @@
+"""compose_answer: grounded answer for policy / project / technical questions.
+
+The LLM writes the answer with [S#] markers over numbered sources. Code then:
+  - removes ids it never handed out
+  - treats an answer with no valid citation as unanswerable
+  - lets format_response add footnotes (version, effective date, status, commit) from metadata,
+    so those facts never depend on the model copying them correctly
+"""
+
+from __future__ import annotations
+
+import logging
+
+from pydantic import BaseModel, Field
+
+from agent.llm import get_llm, llm_available
+from agent.prompts import ANSWER_SYSTEM
+from agent.sources import SourcePack, cited_in
+from agent.state import EnterpriseAgentState, Intent
+
+log = logging.getLogger(__name__)
+MAX_SOURCES = 12
+
+
+class Conflict(BaseModel):
+    topic: str
+    positions: list[str] = Field(description='One per source, e.g. "S1 (PRD v1.2): max 3 retries"')
+    source_ids: list[str]
+    resolution: str = Field(description="Which source the code / newer document supports, or 'unresolved'")
+
+
+class GroundedAnswer(BaseModel):
+    answerable: bool
+    answer: str = Field(description="Answer with [S#] markers; if not answerable, what is missing")
+    conflicts: list[Conflict] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
+
+
+def _hits(state: EnterpriseAgentState) -> list[dict]:
+    if Intent(state["intent"]) == Intent.POLICY_SEARCH:
+        return state.get("retrieved_policies", [])
+    # Interleave docs and code so both kinds make it under the source cap.
+    docs, code = state.get("retrieved_documents", []), state.get("retrieved_code", [])
+    mixed = []
+    for i in range(max(len(docs), len(code))):
+        mixed += docs[i : i + 1] + code[i : i + 1]
+    return state.get("retrieved_policies", []) + mixed
+
+
+def _rules_answer(pack: SourcePack, ids: list[str]) -> dict:
+    lines = [f"- {pack.citation(s).get('title')} [{s}]" for s in ids]
+    return {"answerable": bool(ids), "text": "Relevant sources:\n" + "\n".join(lines), "cited": ids,
+            "conflicts": [], "open_questions": [], "source": "rules"}
+
+
+def compose_answer(state: EnterpriseAgentState) -> dict:
+    pack = SourcePack()
+    ids = pack.add_all(_hits(state), limit=MAX_SOURCES)
+
+    if not ids or not llm_available():
+        ans = _rules_answer(pack, ids)
+        errors = []
+    else:
+        prompt = f"<question>\n{state['query']}\n</question>\n\n<sources>\n{pack.render()}\n</sources>"
+        try:
+            out = get_llm().structured(system=ANSWER_SYSTEM, user=prompt, schema=GroundedAnswer)
+            text = pack.clean_text(out.answer)
+            conflicts = [
+                {"topic": c.topic, "positions": [pack.clean_text(p) for p in c.positions],
+                 "source_ids": pack.valid(c.source_ids), "resolution": pack.clean_text(c.resolution)}
+                for c in out.conflicts
+                if len(pack.valid(c.source_ids)) >= 2  # a conflict needs two cited sides
+            ]
+            cited = pack.valid(cited_in(text) + [s for c in conflicts for s in c["source_ids"]])
+            ans = {"answerable": out.answerable and bool(cited), "text": text, "cited": cited,
+                   "conflicts": conflicts, "open_questions": out.open_questions, "source": "llm"}
+            errors = []
+        except Exception as exc:
+            log.warning("compose_answer LLM failed: %s", exc)
+            ans = _rules_answer(pack, ids)
+            errors = [f"compose_answer: {type(exc).__name__}: {exc}"[:300]]
+
+    ans["citations"] = [pack.citation(s) for s in ans["cited"]]
+    ans["searched"] = sorted({pack.citation(s).get("title") for s in ids})
+    return {
+        "answer": ans,
+        "errors": errors,
+        "trace": [{"node": "compose_answer", "source": ans["source"], "sources": len(ids),
+                   "cited": len(ans["cited"]), "answerable": ans["answerable"], "conflicts": len(ans["conflicts"])}],
+    }

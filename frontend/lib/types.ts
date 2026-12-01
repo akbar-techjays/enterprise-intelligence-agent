@@ -1,0 +1,83 @@
+export type Citation = {
+  source_id?: string;
+  source_type?: string;
+  doc_type?: string;
+  evidence_type?: string;
+  title?: string;
+  path: string;
+  project?: string;
+  section?: string;
+  lines?: string;
+  page?: number;
+  version?: string;
+  effective_date?: string;
+  status?: string;
+  superseded_by?: string;
+  commit_sha?: string;
+  repo_url?: string;
+  path_in_repo?: string;
+  chunk_id?: string;
+  branch?: string;
+};
+
+export type Point = { point: string; source_ids: string[] } | string;
+
+export type CapabilityEvidence = Record<string, { status: string; paths: string[] }>;
+
+export type Candidate = {
+  project: string;
+  feature: string | null;
+  score: number;
+  evidence_status: string;
+  capability_evidence: CapabilityEvidence;
+  recommendation: string;
+  rationale?: string | null;
+  guard_notes: string[];
+  similarities: Point[];
+  gaps: Point[];
+  risks: Point[];
+  compatibility_questions: string[];
+  evidence: Citation[];
+  next_steps: string[];
+};
+
+export type Recommendation = {
+  requirement: string;
+  requirement_summary?: string | null;
+  candidates: Candidate[];
+};
+
+export type TraceStep = { node: string; [k: string]: unknown };
+
+export type AgentResponse = {
+  intent: string;
+  answer: string;
+  clarification_required: boolean;
+  review_status: string;
+  citations: Citation[];
+  recommendation: Recommendation | null;
+  requested_project: string | null;
+  errors: string[];
+  latency_ms: number;
+  trace: TraceStep[];
+};
+
+export type Project = { id: string; name: string; domain: string; description?: string };
+export type DevUser = { email: string; role: string };
+
+export type ChunkView = {
+  content: string;
+  section?: string;
+  start_line?: number;
+  end_line?: number;
+  path: string;
+  title: string;
+  doc_type: string;
+  version?: string;
+  effective_date?: string;
+  status: string;
+  commit_sha?: string;
+  repo_url?: string;
+  web_url?: string;
+  project?: string;
+};
