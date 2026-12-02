@@ -37,3 +37,12 @@ def test_nothing_case_wants_no_strong_match():
     r = reuse_eval.grade({"id": "R2", "pairs": []}, {"verdict": {"band": "none"}, "candidates": []})
     assert reuse_eval.summarize([r])["nothing_said_no_strong_match"] == 1.0
     assert reuse_eval.summarize([r])["judging_precision"] is None  # no confident picks, nothing to grade
+
+
+def test_pilot_scores_project_b_against_project_a_only():
+    reqs = [{"id": "B", "project": "project-b", "pairs": REQ["pairs"]},
+            {"id": "C", "project": "project-c", "pairs": REQ["pairs"]}]
+    pilot = reuse_eval.scope(reqs, pilot=True)
+    assert [r["id"] for r in pilot] == ["B"]
+    assert {p["entry"].split("/")[0] for p in pilot[0]["pairs"]} == {"notification-service"}  # hr-portal label dropped
+    assert reuse_eval.scope(reqs, pilot=False) == reqs

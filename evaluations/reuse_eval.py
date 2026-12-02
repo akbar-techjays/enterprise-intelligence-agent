@@ -7,10 +7,15 @@ Judging  was the call right?             precision of confident picks: a candida
          Target >= 90%. Look-alikes in the high band are also reported on their own (false yes),
          and requirements with nothing to reuse should end in "No strong match".
 
+Scope (decision 6): prove it on one pair of repositories first. By default only the pilot pair is scored:
+requirements from Project B (storefront, TypeScript) against Project A (notification-service, Python).
+The run can only see those two projects, and only labels on Project A code count. --all-projects scores
+every requirement against every project (hr-portal joins after the pilot passes).
+
 Labels file: evaluations/test_cases/reuse_dev.json (provisional dev set) by default; the locked answer
 key (decision 4) uses the same format and is passed with --cases.
 
-Run from backend/:  uv run python ../evaluations/reuse_eval.py [--cases FILE] [--ids RD-01,RD-04]
+Run from backend/:  uv run python ../evaluations/reuse_eval.py [--all-projects] [--cases FILE] [--ids RD-01,RD-04]
 """
 
 from __future__ import annotations
@@ -29,6 +34,8 @@ POSITIVE = {"use_as_is", "use_with_gaps"}
 RANK = {"use_as_is": 0, "use_with_gaps": 1, "looks_related": 2, "nothing": 3}
 TOP_K = 8
 TARGET_FINDING, TARGET_JUDGING = 0.8, 0.9
+PILOT = {"requester": "project-b", "source": "project-a"}  # storefront needs it, notification-service has it
+ALL_PROJECTS = ["project-a", "project-b", "project-c"]
 
 
 def matches(record: dict, pair: dict) -> bool:
@@ -73,6 +80,14 @@ def grade(req: dict, rec: dict | None) -> dict:
     }
 
 
+def scope(requirements: list[dict], pilot: bool) -> list[dict]:
+    """The pilot keeps Project B's requirements and only the labels on Project A code."""
+    if not pilot:
+        return requirements
+    return [{**r, "pairs": [p for p in r["pairs"] if project_of(p["entry"]) == PILOT["source"]]}
+            for r in requirements if r["project"] == PILOT["requester"]]
+
+
 def summarize(rows: list[dict]) -> dict:
     positives = sum(r["positives"] for r in rows)
     confident = [p for r in rows for p in r["picks"] if p["confident"]]
@@ -100,15 +115,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases", default=str(ROOT / "evaluations" / "test_cases" / "reuse_dev.json"))
     ap.add_argument("--ids", default="")
+    ap.add_argument("--all-projects", action="store_true", help="score every project, not just the pilot pair")
     args = ap.parse_args()
+    pilot = not args.all_projects
     data = json.loads(Path(args.cases).read_text())
     wanted = set(filter(None, args.ids.split(",")))
     graph = build_graph(PgRetriever(get_engine()))
     access = {"organization_id": ORG_ID, "user_id": "eval", "role": "engineering_manager",
-              "project_ids": ["project-a", "project-b", "project-c"], "can_read_policies": True}
+              "project_ids": [PILOT["requester"], PILOT["source"]] if pilot else ALL_PROJECTS, "can_read_policies": True}
+    print(f"scope: {'pilot ' + PILOT['requester'] + ' <- ' + PILOT['source'] if pilot else 'all projects'}")
 
     rows = []
-    for req in data["requirements"]:
+    for req in scope(data["requirements"], pilot):
         if wanted and req["id"] not in wanted:
             continue
         t = time.perf_counter()
@@ -134,7 +152,8 @@ def main() -> None:
           f"   confident when it should be = {fmt(s['confident_coverage'])}"
           f"   nothing-cases ending in 'No strong match' = {fmt(s['nothing_said_no_strong_match'])}")
     out = ROOT / "evaluations" / "reports" / f"reuse_{datetime.now(UTC):%Y%m%dT%H%M%S}.json"
-    out.write_text(json.dumps({"cases": args.cases, "version": data.get("version"), "summary": s, "rows": rows}, indent=2))
+    out.write_text(json.dumps({"cases": args.cases, "version": data.get("version"),
+                               "scope": "pilot" if pilot else "all_projects", "summary": s, "rows": rows}, indent=2))
     print(f"report: {out.relative_to(ROOT)}")
 
 

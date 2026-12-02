@@ -87,6 +87,39 @@
       ]
     },
     {
+      "id": "RD-11",
+      "project": "project-b",
+      "text": "Receive email provider webhooks for bounces and deliveries, and update each message's status.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/api.py", "symbol": "POST /v1/webhooks/mailpost", "label": "use_with_gaps", "why": "Webhook endpoint exists; signature check missing"},
+        {"entry": "notification-service/src/notifications/tracking.py", "label": "use_with_gaps", "why": "Maps MailPost events to statuses; in-memory"}
+      ]
+    },
+    {
+      "id": "RD-12",
+      "project": "project-b",
+      "text": "Let the storefront admin look up whether a notification was delivered, by message id.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/api.py", "symbol": "GET /v1/notifications/{message_id}", "label": "use_with_gaps", "why": "Call the status endpoint; HMAC key, not AuthHarbor"},
+        {"entry": "notification-service/src/notifications/tracking.py", "label": "use_with_gaps", "why": "Status store behind the endpoint"}
+      ]
+    },
+    {
+      "id": "RD-13",
+      "project": "project-b",
+      "text": "Send scheduled marketing campaigns to segmented shopper lists, with unsubscribe links and per-recipient opt-out.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/email.py", "label": "looks_related", "why": "Sends transactional email; no lists, segments, scheduling or unsubscribe"},
+        {"entry": "notification-service/src/notifications/api.py", "symbol": "POST /v1/notifications", "label": "looks_related", "why": "One message per call; no campaign or opt-out support"}
+      ]
+    },
+    {
+      "id": "RD-14",
+      "project": "project-b",
+      "text": "Award loyalty points per order and let shoppers redeem them at checkout.",
+      "pairs": []
+    },
+    {
       "id": "RD-10",
       "project": "project-a",
       "text": "A barcode scanner integration for warehouse stock counts.",

@@ -44,7 +44,8 @@ cd ../frontend && npm install && npm run dev  # http://localhost:3010 (3000 is i
 uv run python ../evaluations/evaluator.py        # intent accuracy
 uv run python ../evaluations/retrieval_eval.py   # must_cite recall@k + access/secret violations
 uv run python ../evaluations/e2e_eval.py         # full graph on all 20 cases (uses the LLM, ~7 min)
-uv run python ../evaluations/reuse_eval.py       # reuse: finding recall@8 + judging precision of confident picks (~6 min)
+uv run python ../evaluations/reuse_eval.py       # reuse pilot (B needs it, A has it): finding recall@8 + judging precision (~5 min)
+uv run python ../evaluations/reuse_eval.py --all-projects   # every requirement against every project
 ```
 
 Switch user with the `X-User-Email` header: `engineer@northwind.example` (projects A, B, C), `hr.dev@northwind.example` (C only), `employee@northwind.example` (policies only).
