@@ -125,3 +125,24 @@ def test_stream_endpoint_emits_steps_then_result(monkeypatch):
     assert names[0] == "step" and names[-1] == "result"
     result = json.loads(events[-1][1].removeprefix("data: "))
     assert result["details"]["kind"] == "answer" and result["citations"]
+
+
+def test_compare_retries_a_stub_then_falls_back(monkeypatch):
+    """A schema-valid stub ("placeholder", no assessments) is a failed call, never an answer."""
+    from agent.nodes import analysis
+
+    calls = []
+
+    class StubLLM:
+        def structured(self, **kw):
+            calls.append(1)
+            return analysis.ComparisonResult(requirement_summary="placeholder", assessments=[])
+
+    monkeypatch.setattr(analysis, "llm_available", lambda: True)
+    monkeypatch.setattr(analysis, "get_llm", lambda: StubLLM())
+    cand = {"project": "project-a", "feature": "Retry", "sources": [], "capability_evidence": {}, "features": [],
+            "matched_capabilities": ["retry"], "missing_capabilities": []}
+    out = analysis.compare_implementations({"query": "need retry", "candidates": [cand], "access": {}}, retriever=None)
+    assert len(calls) == 2
+    assert out["trace"][0]["source"] == "rules_fallback"
+    assert "requirement_summary" not in out

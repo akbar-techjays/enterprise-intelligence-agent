@@ -13,6 +13,10 @@ decides trust is code, not model output:
   - the unit of reuse (week-1 decision 1) comes from the location: a route is an endpoint,
     a definition is a module. Two features may not claim the same location, and HTTP routes
     that no endpoint feature covers are reported. Whole-service reuse (call_service) is phase 2.
+  - junk (week-1 decision 3, ingestion/junk.py) never becomes a feature: generated code, test setup,
+    scripts and boilerplate are hidden from the LLM and dropped from evidence, and a module whose entry
+    point is a small wrapper is rejected. Each exclusion is reported with its reason. Dependencies
+    defined inside the project itself are dropped.
 Without an LLM, a deterministic fallback builds one endpoint per route and one module per other code file.
 """
 
@@ -34,6 +38,7 @@ from agent.capabilities import (
 )
 from agent.llm import LLMUsage, get_llm, llm_available
 from ingestion.embeddings import embed_passages, to_pgvector
+from ingestion.junk import MIN_LINES, junk_file, tiny_definition
 
 log = logging.getLogger("ingestion.features")
 
@@ -53,7 +58,8 @@ Rules:
 - capabilities use this vocabulary only: {", ".join([*CAPABILITY_PATTERNS, "notification"])}.
 - Only list capabilities the files actually show. Do not infer capabilities from marketing words.
 - A claim that only appears in documentation is not a feature. Every feature needs an entry point in code.
-- Leave out small helpers, data classes and enums that only support another feature.
+- Leave out small helpers, data classes and enums that only support another feature, and thin wrappers
+  (under {MIN_LINES} lines) around another function.
 - 1 to 12 features per project. Never give two features the same entry point.
 
 Feature record fields (one reusable entry point per feature):
@@ -132,6 +138,8 @@ def _symbols(f: dict) -> list[str]:
 def _file_index(files: dict[str, dict]) -> str:
     parts = []
     for path, f in sorted(files.items()):
+        if f.get("junk"):
+            continue
         excerpt = f["body"][:700].replace("</file>", "")
         extra = ""
         if f["evidence_type"] == "implementation":
@@ -188,20 +196,29 @@ def uncovered_routes(files: dict[str, dict], endpoints: set[tuple[str, str]]) ->
     return [
         f"{path}: {r}"
         for path, f in sorted(files.items())
-        if f["evidence_type"] == "implementation"
+        if f["evidence_type"] == "implementation" and not f.get("junk")
         for r in routes_in(f["body"])
         if (path, r.upper()) not in covered
     ]
 
 
-def verified_dependencies(proposed: list[str], corpus: str) -> list[str]:
-    """Dependency names the project's code/config actually mention (version specifiers stripped)."""
+def verified_dependencies(proposed: list[str], corpus: str, project_paths: list[str] | None = None) -> list[str]:
+    """Dependency names the project's code/config actually mention (version specifiers stripped).
+
+    Something the project defines itself (a class, interface or function) or one of its own modules
+    ("src.mailer.smtp_sender", "../auth/jwt") is part of the project, not a dependency."""
     low = corpus.lower()
+    stems = {p.rsplit("/", 1)[-1].split(".")[0].lower() for p in project_paths or []}
     out = []
     for dep in proposed:
         name = re.split(r"[<>=~^@\s\[]", dep.strip(), maxsplit=1)[0]
-        if len(name) >= 2 and name.lower() in low and name not in out:
-            out.append(name)
+        if len(name) < 2 or name.lower() not in low or name in out:
+            continue
+        if re.search(DEFINITION.format(name=re.escape(name)), corpus):
+            continue
+        if re.search(r"[./]", name.strip("./")) and re.split(r"[./]", name.rstrip("/"))[-1].lower() in stems:
+            continue
+        out.append(name)
     return out
 
 
@@ -216,24 +233,30 @@ def _file_chunks(conn: Connection, document_id) -> list[dict]:
 def _record(conn: Connection, feat: ExtractedFeature, files: dict[str, dict]) -> dict:
     """Location, reuse type, usage and dependencies, each checked against the indexed code."""
     entry = files.get(feat.entry_path or "")
-    location, kind = None, None
-    if entry and entry["evidence_type"] == "implementation":
+    location, kind, junk = None, None, None
+    if entry and entry.get("junk"):
+        junk = entry["junk"]
+    elif entry and entry["evidence_type"] == "implementation":
         chunk, kind = resolve_location(_file_chunks(conn, entry["id"]), feat.entry_symbol)
+        if chunk and kind == "symbol" and tiny_definition(chunk["content"]):
+            junk, chunk, kind = f"wrapper under {MIN_LINES} lines", None, None
         if chunk:
             location = {"document_id": str(entry["id"]), "path": feat.entry_path, "symbol": feat.entry_symbol.strip(),
                         "start_line": chunk["start_line"], "end_line": chunk["end_line"],
                         "commit_sha": entry["commit_sha"],
                         "repository_id": str(entry["repository_id"]) if entry["repository_id"] else None}
-    corpus = "\n".join(f["body"] for f in files.values() if f["evidence_type"] in {"implementation", "dependency"})
+    corpus = "\n".join(f["body"] for f in files.values()
+                       if f["evidence_type"] in {"implementation", "dependency"} and not f.get("junk"))
     usage = (feat.usage or "").strip() or None
     if location and (not usage or location["symbol"].split("(")[0].split(".")[-1] not in usage):
         usage = location["symbol"]  # usage must name the thing the location proves
     return {
+        "junk": junk,
         "location": location,
         "unit": unit_of(kind) if location else None,
         "reuse_type": checked_reuse_type(feat.reuse_type, kind),
         "usage": usage if location else None,
-        "dependencies": verified_dependencies(feat.dependencies, corpus),
+        "dependencies": verified_dependencies(feat.dependencies, corpus, list(files)),
     }
 
 
@@ -249,10 +272,10 @@ def _fallback(files: dict[str, dict]) -> list[ExtractedFeature]:
     A module's entry point is the file's first public definition. Tests whose file name contains the
     module's name, and the project's docs, are attached as evidence."""
     docs = [p for p, f in files.items() if not f["repository_id"]]
-    tests = [p for p, f in files.items() if f["evidence_type"] == "test"]
+    tests = [p for p, f in files.items() if f["evidence_type"] == "test" and not f.get("junk")]
     feats = []
     for path, f in sorted(files.items()):
-        if f["evidence_type"] != "implementation":
+        if f["evidence_type"] != "implementation" or f.get("junk"):
             continue
         stem = path.rsplit("/", 1)[-1].split(".")[0]
         evidence = [path, *(t for t in tests if stem in t.rsplit("/", 1)[-1]), *docs]
@@ -303,12 +326,21 @@ def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) ->
     usage = LLMUsage()
     summary: dict[str, list[dict]] = {}
     uncovered: dict[str, list[str]] = {}
+    excluded: dict[str, list[dict]] = {}
     projects = conn.execute(text("SELECT id, slug, name FROM projects WHERE organization_id=:o"), {"o": org_id}).all()
 
     for project_id, slug, project_name in projects:
         files = _project_files(conn, org_id, str(project_id))
         if not files:
             continue
+        for path, f in files.items():
+            if f["repository_id"] and f["evidence_type"] in CODE_EVIDENCE:
+                f["junk"] = junk_file(path, f["body"])
+            if f["evidence_type"] == "implementation" and not f.get("junk"):
+                defs = [c for c in _file_chunks(conn, f["id"]) if c["section"] not in (None, "module")]
+                if defs and all(tiny_definition(c["content"]) for c in defs):
+                    f["junk"] = f"only wrappers under {MIN_LINES} lines"
+        skipped = [{"file": p, "reason": f["junk"]} for p, f in sorted(files.items()) if f.get("junk")]
         if use_llm:
             catalog = get_llm().structured(
                 system=FEATURE_SYSTEM,
@@ -325,13 +357,17 @@ def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) ->
         claimed: dict[tuple, str] = {}
         endpoints: set[tuple[str, str]] = set()
         for feat in proposed:
-            paths = [p for p in dict.fromkeys(feat.evidence_paths) if p in files]
+            paths = [p for p in dict.fromkeys(feat.evidence_paths) if p in files and not files[p].get("junk")]
             dropped = sorted(set(feat.evidence_paths) - set(paths))
             if dropped:
                 log.warning("%s/%s: dropped evidence paths not in project: %s", slug, feat.name, dropped)
             if not paths:
                 continue
             rec = _record(conn, feat, files)
+            if rec["junk"]:
+                log.info("%s/%s: not a feature (%s)", slug, feat.name, rec["junk"])
+                skipped.append({"feature": feat.name, "entry": f"{feat.entry_path} {feat.entry_symbol}", "reason": rec["junk"]})
+                continue
             if rec["location"] and rec["location"]["path"] not in paths:
                 paths.append(rec["location"]["path"])
             if feat.entry_symbol and not rec["location"]:
@@ -384,11 +420,13 @@ def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) ->
                                   "unit": rec["unit"], "reuse_type": rec["reuse_type"], "usage": rec["usage"],
                                   "location": f"{loc['path']}:{loc['start_line']}-{loc['end_line']}" if loc else None,
                                   "dependencies": rec["dependencies"]})
+        if skipped:
+            excluded[slug] = skipped
         if missing := uncovered_routes(files, endpoints):
             log.warning("%s: HTTP routes with no endpoint feature: %s", slug, missing)
             uncovered[slug] = missing
 
-    return {"projects": summary, "uncovered_routes": uncovered, "llm": use_llm, "usage": {"calls": usage.calls, "input_tokens": usage.input_tokens,
+    return {"projects": summary, "excluded": excluded, "uncovered_routes": uncovered, "llm": use_llm, "usage": {"calls": usage.calls, "input_tokens": usage.input_tokens,
                                                          "output_tokens": usage.output_tokens, "latency_ms": usage.latency_ms}}
 
 

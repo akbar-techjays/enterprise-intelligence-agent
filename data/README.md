@@ -31,5 +31,6 @@ Every document starts with a front-matter header (`title`, `doc_id`,
 | Secret file that must never be indexed | `notification-service/.env` (`FAKE_SECRET=do-not-index`); `.env.example` has placeholders only | ingestion tests |
 | Removed code: push module deleted in v2.0.0 | `notification-service/CHANGELOG.md` (no `push.py` exists) | GC-020, GC-007 |
 | Real gaps A vs B: push, multi-tenancy, SMS delivery receipts, OAuth2/AuthHarbor vs HMAC, TS vs Python, scale, EU residency | `project_b/notification_requirement.md` vs Project A docs/code | GC-002, 003, 005, 006, 007 |
+| Junk that must never become a feature: generated client, test setup, one-off script, re-export/version-only entry files, a 1-line wrapper | `storefront/src/generated/orders-client.ts`, `notification-service/tests/conftest.py`, `notification-service/scripts/seed_templates.py`, `storefront/src/index.ts`, `notification-service/src/notifications/__init__.py`, `hr-portal/src/mailer/notify.py` | ingestion tests, catalog `excluded` |
 | Unauthorized access: project-c-only user asks for Project A code | — | GC-015 |
 | Ambiguous request | — | GC-018 |

@@ -18,7 +18,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from agent.capabilities import normalize_capabilities
-from agent.llm import get_llm, llm_available
+from agent.llm import LLMRefusal, get_llm, llm_available
 from agent.prompts import COMPARE_SYSTEM
 from agent.sources import SourcePack
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
@@ -204,7 +204,15 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
         + f"\n\n<sources>\n{pack.render()}\n</sources>"
     )
     try:
-        result = get_llm().structured(system=COMPARE_SYSTEM, user=prompt, schema=ComparisonResult)
+        # The gateway occasionally returns a schema-valid stub (no assessments, "placeholder" summary).
+        # That is a failed call, not an answer: retry once, then fall back to the rules.
+        for _attempt in range(2):
+            result = get_llm().structured(system=COMPARE_SYSTEM, user=prompt, schema=ComparisonResult)
+            if result.assessments:
+                break
+            log.warning("compare_implementations: LLM returned no assessments (attempt %d)", _attempt + 1)
+        else:
+            raise LLMRefusal("compare returned no assessments twice")
     except Exception as exc:  # model/gateway failure must not lose the deterministic answer
         log.warning("compare_implementations LLM failed: %s", exc)
         return {"comparison_results": _deterministic_comparison(candidates),
