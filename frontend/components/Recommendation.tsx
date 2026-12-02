@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, Clock, Copy as CopyIcon, FileCode2, Globe, Package, Server, ShieldAlert, type LucideIcon } from "lucide-react";
-import type { Candidate, Citation, FeatureRecord, Point, Recommendation } from "@/lib/types";
+import type { Candidate, Citation, Confidence, FeatureRecord, Point, Recommendation } from "@/lib/types";
 import { CiteChip, fileName } from "./Sources";
 import { Badge, StatusBadge, STATUS_LABEL, type Tone } from "./ui";
 import { useUser } from "./UserContext";
@@ -13,6 +13,8 @@ const RECO: Record<string, { label: string; tone: Tone; blurb: string }> = {
   build_new: { label: "Build new", tone: "red", blurb: "too little overlap to be worth reusing" },
   investigate: { label: "Investigate first", tone: "amber", blurb: "not enough evidence to decide yet" },
 };
+
+const BAND_TONE: Record<Confidence["band"], Tone> = { high: "green", related: "amber", none: "gray" };
 
 const CELL: Record<string, string> = {
   production_verified: "✓✓",
@@ -62,29 +64,48 @@ function PointList({ title, points, onCite, tone }: { title: string; points: Poi
   );
 }
 
-function Verdict({ top, name }: { top: Candidate; name: string }) {
-  const reco = RECO[top.recommendation] ?? { label: top.recommendation, tone: "gray" as Tone, blurb: "" };
-  const strong = reco.tone === "green";
+function Verdict({ rec, top, name }: { rec: Recommendation; top: Candidate | undefined; name: string }) {
+  const band = rec.verdict?.band ?? top?.confidence?.band ?? "related";
+  const reco = top ? RECO[top.recommendation] : undefined;
+  const covered = top ? Object.values(top.capability_evidence ?? {}).filter((e) => e.status !== "not_found").length : 0;
+  const total = top ? Object.keys(top.capability_evidence ?? {}).length : 0;
+  const box =
+    band === "high"
+      ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/50"
+      : band === "related"
+        ? "border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/40"
+        : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900";
   return (
-    <div
-      className={`rounded-xl border p-4 ${
-        strong
-          ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/50"
-          : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
-      }`}
-    >
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">Best match</div>
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        <span className="text-lg font-semibold">{name}</span>
-        <Badge tone={reco.tone}>{reco.label}</Badge>
-        <StatusBadge status={top.evidence_status} />
+    <div className={`rounded-xl border p-4 ${box}`}>
+      <div
+        className={`text-[11px] font-semibold uppercase tracking-wide ${
+          band === "high" ? "text-emerald-700 dark:text-emerald-400" : band === "related" ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"
+        }`}
+      >
+        {band === "high" ? "Confident match" : band === "related" ? "No confident match" : "Verdict"}
       </div>
-      <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-        {top.feature ? `${top.feature} — ` : ""}
-        {reco.blurb}. Covers {top.capability_evidence ? Object.values(top.capability_evidence).filter((e) => e.status !== "not_found").length : 0} of{" "}
-        {Object.keys(top.capability_evidence ?? {}).length} requested capabilities
-        {top.gaps.length ? `, with ${top.gaps.length} gap${top.gaps.length === 1 ? "" : "s"} to close` : ""}.
-      </p>
+      {band === "none" || !top ? (
+        <>
+          <div className="mt-1 text-lg font-semibold">{rec.verdict?.label ?? "No strong match"}</div>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Nothing in the projects you can access is a good enough match to reuse. Building new is likely; the closest candidates are below for reference.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-lg font-semibold">{name}</span>
+            <Badge tone={BAND_TONE[band]}>{top.confidence?.label ?? rec.verdict?.label}</Badge>
+            <StatusBadge status={top.evidence_status} />
+          </div>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            {top.feature ? `${top.feature} — ` : ""}
+            {band === "high" ? `${reco?.blurb ?? "backed by implemented code"}` : "some code overlaps, but not enough to recommend reuse with confidence; check it with the owning team"}
+            . Covers {covered} of {total} requested capabilities
+            {top.gaps.length ? `, with ${top.gaps.length} gap${top.gaps.length === 1 ? "" : "s"} to close` : ""}.
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -227,10 +248,28 @@ function CandidateCard({
           <div className="font-semibold">{projectName(c.project)}</div>
           {c.feature && <div className="truncate text-xs text-zinc-500">{c.feature}</div>}
         </div>
-        <Badge tone={reco.tone}>{reco.label}</Badge>
+        {c.confidence ? (
+          <Badge tone={BAND_TONE[c.confidence.band]} title={`Suggested approach: ${reco.label}`}>
+            {c.confidence.label}
+          </Badge>
+        ) : (
+          <Badge tone={reco.tone}>{reco.label}</Badge>
+        )}
         <StatusBadge status={c.evidence_status} />
       </summary>
       <div className="space-y-4 border-t border-zinc-100 p-4 dark:border-zinc-800">
+        {c.confidence && (
+          <div className="text-xs text-zinc-500">
+            Suggested approach: <span className="font-medium text-zinc-700 dark:text-zinc-300">{reco.label}</span>
+            {c.confidence.reasons.length > 0 && (
+              <ul className="mt-1 list-disc pl-5">
+                {c.confidence.reasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         {c.guard_notes.map((n) => (
           <p key={n} className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-300">
             <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" /> Safety check: {n}
@@ -279,8 +318,8 @@ export function RecommendationView({
   const top = rec.candidates[0];
   return (
     <div className="space-y-4">
-      {top ? (
-        <Verdict top={top} name={projectName(top.project)} />
+      {top || rec.verdict ? (
+        <Verdict rec={rec} top={top} name={top ? projectName(top.project) : ""} />
       ) : (
         <p className="text-sm text-zinc-500">No matching work found in projects you can access.</p>
       )}

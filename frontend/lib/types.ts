@@ -36,6 +36,8 @@ export type FeatureRecord = {
   location: Citation | null;
 };
 
+export type Confidence = { band: "high" | "related" | "none"; label: string; reasons: string[] };
+
 export type Candidate = {
   project: string;
   feature: string | null;
@@ -44,6 +46,7 @@ export type Candidate = {
   capability_evidence: CapabilityEvidence;
   features?: FeatureRecord[];
   recommendation: string;
+  confidence?: Confidence;
   rationale?: string | null;
   guard_notes: string[];
   similarities: Point[];
@@ -57,6 +60,7 @@ export type Candidate = {
 export type Recommendation = {
   requirement: string;
   requirement_summary?: string | null;
+  verdict?: { band: Confidence["band"]; label: string; project: string | null };
   candidates: Candidate[];
 };
 

@@ -56,8 +56,14 @@ def _render_recommendation(rec: dict, index: dict) -> tuple[str, list[dict]]:
     lines = []
     if rec.get("requirement_summary"):
         lines += [f"Requirement: {rec['requirement_summary']}", ""]
+    v = rec.get("verdict")
+    if v:
+        lines += [f"Verdict: {v['label']}" + (f" ({v['project']})" if v.get("project") else ""), ""]
     for i, c in enumerate(rec["candidates"], start=1):
         lines.append(f"{i}. {c['project']} — {c['feature']}")
+        if c.get("confidence"):
+            conf = c["confidence"]
+            lines.append(f"   Confidence: {conf['label']}" + (f" — {' '.join(conf['reasons'])}" if conf["reasons"] else ""))
         lines.append(f"   Recommendation: {RECO_LABEL.get(c['recommendation'], c['recommendation'])} "
                      f"(evidence: {c['evidence_status']}, match score {c['score']:.2f})")
         for note in c.get("guard_notes", []):

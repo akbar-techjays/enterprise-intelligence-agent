@@ -1,0 +1,96 @@
+{
+  "version": "dev-0.1",
+  "status": "PROVISIONAL dev set. Labels were written by Claude to build and tune the scorer (week-1 decision 5). This is NOT the answer key: the locked answer key (decision 4) is 40 requirements labelled independently by two senior engineers, and cutoffs are never tuned on it.",
+  "labels": {
+    "use_as_is": "Reuse without changes",
+    "use_with_gaps": "Reusable, but some work is needed (stack, auth, tenancy, a missing capability)",
+    "looks_related": "Looks similar but will not work for this requirement",
+    "nothing": "Not relevant"
+  },
+  "requirements": [
+    {
+      "id": "RD-01",
+      "project": "project-b",
+      "text": "Retry failed order-confirmation emails with exponential backoff, using a Redis queue, so a provider outage does not lose emails.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/retry.py", "label": "use_with_gaps", "why": "Redis backoff retry exists and is tested; Python, Project B is TypeScript"},
+        {"entry": "notification-service/src/notifications/email.py", "label": "use_with_gaps", "why": "MailPost client with transient/permanent error split"},
+        {"entry": "hr-portal/src/mailer/smtp_sender.py", "label": "looks_related", "why": "Sends email but drops it on failure; no retry"}
+      ]
+    },
+    {
+      "id": "RD-02",
+      "project": "project-b",
+      "text": "Send transactional email and SMS to shoppers through our providers, and track whether each message was delivered.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/api.py", "symbol": "POST /v1/notifications", "label": "use_with_gaps", "why": "Call the endpoint; HMAC auth vs AuthHarbor, no tenancy"},
+        {"entry": "notification-service/src/notifications/email.py", "label": "use_with_gaps", "why": "Email client"},
+        {"entry": "notification-service/src/notifications/sms.py", "label": "use_with_gaps", "why": "SMS client"},
+        {"entry": "notification-service/src/notifications/tracking.py", "label": "use_with_gaps", "why": "Delivery tracking, in-memory"},
+        {"entry": "hr-portal/src/mailer/smtp_sender.py", "label": "looks_related", "why": "Email only, synchronous, no tracking"}
+      ]
+    },
+    {
+      "id": "RD-03",
+      "project": "project-c",
+      "text": "The HR portal must send onboarding emails reliably, retrying when the mail server is down instead of dropping them.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/api.py", "symbol": "POST /v1/notifications", "label": "use_with_gaps", "why": "Call the notification service; needs an API key and templates"},
+        {"entry": "notification-service/src/notifications/retry.py", "label": "use_with_gaps", "why": "Retry with backoff; needs Redis"}
+      ]
+    },
+    {
+      "id": "RD-04",
+      "project": "project-a",
+      "text": "Verify AuthHarbor OAuth2 access tokens (RS256 JWT) on incoming API requests and check scopes.",
+      "pairs": [
+        {"entry": "storefront/src/auth/jwt.ts", "label": "use_with_gaps", "why": "Exactly this, but TypeScript; Project A is Python"}
+      ]
+    },
+    {
+      "id": "RD-05",
+      "project": "project-c",
+      "text": "Generate PDF payslips for employees every month.",
+      "pairs": []
+    },
+    {
+      "id": "RD-06",
+      "project": "project-a",
+      "text": "Issue refunds to customers through the PayLane payment gateway.",
+      "pairs": [
+        {"entry": "storefront/src/checkout/checkout.ts", "label": "looks_related", "why": "Charges payments; no refund support"}
+      ]
+    },
+    {
+      "id": "RD-07",
+      "project": "project-b",
+      "text": "Send push notifications to shoppers' mobile apps when an order ships.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/api.py", "symbol": "POST /v1/notifications", "label": "looks_related", "why": "Notification API, but email and SMS only; push was removed in v2.0.0"}
+      ]
+    },
+    {
+      "id": "RD-08",
+      "project": "project-b",
+      "text": "Versioned email templates with variables for order emails, so marketing can change wording without a deploy.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/templates.py", "label": "use_with_gaps", "why": "Versioned Jinja templates; in-memory store, no per-tenant branding"}
+      ]
+    },
+    {
+      "id": "RD-09",
+      "project": "project-c",
+      "text": "Know whether each HR email was delivered or bounced, using provider webhooks.",
+      "pairs": [
+        {"entry": "notification-service/src/notifications/tracking.py", "label": "use_with_gaps", "why": "Delivery tracker with MailPost webhook mapping"},
+        {"entry": "notification-service/src/notifications/api.py", "symbol": "POST /v1/webhooks/mailpost", "label": "use_with_gaps", "why": "Webhook endpoint; signature check missing"}
+      ]
+    },
+    {
+      "id": "RD-10",
+      "project": "project-a",
+      "text": "A barcode scanner integration for warehouse stock counts.",
+      "pairs": []
+    }
+  ]
+}

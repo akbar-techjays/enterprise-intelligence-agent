@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from agent.capabilities import normalize_capabilities
+from agent.confidence import BAND_ORDER, band_for, verdict
 from agent.llm import LLMRefusal, get_llm, llm_available
 from agent.prompts import COMPARE_SYSTEM
 from agent.sources import SourcePack
@@ -54,8 +55,12 @@ def _etype(source: dict) -> str | None:
 def match_features(state: EnterpriseAgentState) -> dict:
     """Group catalog features + retrieved hits by project; evidence status per wanted capability."""
     requesting = state.get("requested_project")
-    wanted = set(normalize_capabilities(state.get("entities", {}).get("capabilities", [])))
-    wanted.discard("notification")  # umbrella term; the channels carry the meaning
+    asked = state.get("entities", {}).get("capabilities", [])
+    known = set(normalize_capabilities(asked))
+    # The request names capabilities, but none is in the catalog vocabulary (e.g. "pdf generation"):
+    # nothing can be shown to overlap, so every candidate scores 0 instead of matching on whatever it has.
+    outside_vocabulary = bool(asked) and not known
+    wanted = known - {"notification"}  # umbrella term; the channels carry the meaning
     by_project: dict[str, dict] = defaultdict(lambda: {"features": set(), "rows": [], "sources": [], "records": {}})
 
     for f in state.get("related_features", []):
@@ -76,7 +81,7 @@ def match_features(state: EnterpriseAgentState) -> dict:
     candidates = []
     for project, c in by_project.items():
         have = set().union(*(set(r.get("capabilities", [])) for r in c["rows"]))
-        caps = wanted or (have - {"notification"})
+        caps = set() if outside_vocabulary else wanted or (have - {"notification"})
         cap_evidence = {}
         for cap in sorted(caps):
             rows = [r for r in c["rows"] if cap in r.get("capabilities", [])]
@@ -337,9 +342,14 @@ def generate_recommendation(state: EnterpriseAgentState) -> dict:
                 "next_steps": comp.get("next_steps") or ["Engineering review of the cited modules before any reuse decision"],
             }
         )
-    rec = {"requirement": state["query"], "requirement_summary": state.get("requirement_summary"), "candidates": items}
+        items[-1]["confidence"] = band_for(items[-1])
+    # Confident picks first; a weak match never heads the list above a confident one.
+    items.sort(key=lambda c: (BAND_ORDER[c["confidence"]["band"]], -c["score"]))
+    rec = {"requirement": state["query"], "requirement_summary": state.get("requirement_summary"),
+           "verdict": verdict(items), "candidates": items}
     return {"recommendation": rec,
-            "trace": [{"node": "generate_recommendation", "candidates": len(items), "guards_applied": len(guards)}]}
+            "trace": [{"node": "generate_recommendation", "candidates": len(items), "guards_applied": len(guards),
+                       "verdict": rec["verdict"]["band"]}]}
 
 
 def human_review(state: EnterpriseAgentState) -> dict:
