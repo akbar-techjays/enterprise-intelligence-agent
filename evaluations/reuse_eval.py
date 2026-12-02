@@ -80,6 +80,18 @@ def grade(req: dict, rec: dict | None) -> dict:
     }
 
 
+def verify_lock(data: dict) -> str | None:
+    """For a locked answer key: check its SHA-256 so an edited key is never scored as the locked one."""
+    if not data.get("locked"):
+        return None
+    import hashlib
+
+    body = json.dumps({k: v for k, v in data.items() if k != "sha256"}, indent=2, sort_keys=True)
+    if hashlib.sha256(body.encode()).hexdigest() != data.get("sha256"):
+        raise SystemExit(f"answer key {data.get('version')} was edited after it was locked (SHA-256 mismatch)")
+    return f"locked answer key {data['version']} (sha256 {data['sha256'][:12]}); do not tune on these results"
+
+
 def scope(requirements: list[dict], pilot: bool) -> list[dict]:
     """The pilot keeps Project B's requirements and only the labels on Project A code."""
     if not pilot:
@@ -119,6 +131,8 @@ def main() -> None:
     args = ap.parse_args()
     pilot = not args.all_projects
     data = json.loads(Path(args.cases).read_text())
+    if note := verify_lock(data):
+        print(note)
     wanted = set(filter(None, args.ids.split(",")))
     graph = build_graph(PgRetriever(get_engine()))
     access = {"organization_id": ORG_ID, "user_id": "eval", "role": "engineering_manager",

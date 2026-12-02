@@ -1,0 +1,593 @@
+{
+  "version": "v1-draft",
+  "status": "DRAFT for labelling. Written by Claude; no labels. Two senior engineers label it independently (see README.md), agreement is recorded, then it is locked as answer_key_v1.json.",
+  "scope": "Pilot (decision 6): every requirement comes from Project B (storefront); candidates are Project A (notification-service) code.",
+  "candidate_catalog": {
+    "E-SEND": {
+      "entry": "notification-service/src/notifications/api.py",
+      "symbol": "POST /v1/notifications",
+      "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+    },
+    "E-STATUS": {
+      "entry": "notification-service/src/notifications/api.py",
+      "symbol": "GET /v1/notifications/{message_id}",
+      "what": "HTTP endpoint: returns the current status of one message (queued, sent, delivered, failed, bounced). HMAC API key."
+    },
+    "E-WEBHOOK": {
+      "entry": "notification-service/src/notifications/api.py",
+      "symbol": "POST /v1/webhooks/mailpost",
+      "what": "HTTP endpoint: receives MailPost delivery events and updates message status. Signature verification is not implemented."
+    },
+    "M-AUTH": {
+      "entry": "notification-service/src/notifications/auth.py",
+      "symbol": "require_api_key",
+      "what": "Python/FastAPI: verifies X-API-Key-Id + X-Signature = HMAC-SHA256(secret, body) for internal callers. No OAuth2/JWT."
+    },
+    "M-EMAIL": {
+      "entry": "notification-service/src/notifications/email.py",
+      "symbol": "MailPostClient",
+      "what": "Python: MailPost email client. Sends one email with an idempotency key; 429/5xx/timeout raise TransientSendError, other 4xx PermanentSendError. Fixed sender address."
+    },
+    "M-SMS": {
+      "entry": "notification-service/src/notifications/sms.py",
+      "symbol": "TextRelayClient",
+      "what": "Python: TextRelay SMS client. Validates E.164 numbers and max 459 chars; transient/permanent errors. Delivery receipts are not consumed."
+    },
+    "M-RETRY": {
+      "entry": "notification-service/src/notifications/retry.py",
+      "symbol": "schedule_retry",
+      "what": "Python: Redis retry scheduling for notification jobs. Exponential backoff (2s base, 300s cap, +/-20% jitter), max 5 retries, then a dead-letter list; promote_due_retries moves due jobs back to pending."
+    },
+    "M-TPL": {
+      "entry": "notification-service/src/notifications/templates.py",
+      "symbol": "TemplateStore",
+      "what": "Python: versioned email/SMS templates (Jinja2, strict variables). publish/get/render a version. In-memory; one global set of templates, no tenants."
+    },
+    "M-TRACK": {
+      "entry": "notification-service/src/notifications/tracking.py",
+      "symbol": "DeliveryTracker",
+      "what": "Python: message status state machine (queued -> sent -> delivered/bounced/failed) with per-message history; maps MailPost webhook events. In-memory."
+    },
+    "J-SEED": {
+      "entry": "notification-service/scripts/seed_templates.py",
+      "symbol": "main",
+      "what": "Python script: loads two launch templates into a local TemplateStore for manual testing."
+    }
+  },
+  "requirements": [
+    {
+      "id": "AK-01",
+      "project": "project-b",
+      "text": "Reserve inventory while a shopper is checking out.",
+      "candidates": []
+    },
+    {
+      "id": "AK-02",
+      "project": "project-b",
+      "text": "A template engine for rendering storefront product pages as HTML with shared layouts.",
+      "candidates": [
+        {
+          "id": "M-TPL",
+          "entry": "notification-service/src/notifications/templates.py",
+          "symbol": "TemplateStore",
+          "what": "Python: versioned email/SMS templates (Jinja2, strict variables). publish/get/render a version. In-memory; one global set of templates, no tenants."
+        }
+      ]
+    },
+    {
+      "id": "AK-03",
+      "project": "project-b",
+      "text": "Store message delivery history in PostgreSQL so it survives restarts and can be queried per merchant (tenant).",
+      "candidates": [
+        {
+          "id": "M-TRACK",
+          "entry": "notification-service/src/notifications/tracking.py",
+          "symbol": "DeliveryTracker",
+          "what": "Python: message status state machine (queued -> sent -> delivered/bounced/failed) with per-message history; maps MailPost webhook events. In-memory."
+        }
+      ]
+    },
+    {
+      "id": "AK-04",
+      "project": "project-b",
+      "text": "Send scheduled marketing campaigns to segmented shopper lists, with unsubscribe links and per-recipient opt-out.",
+      "candidates": [
+        {
+          "id": "M-EMAIL",
+          "entry": "notification-service/src/notifications/email.py",
+          "symbol": "MailPostClient",
+          "what": "Python: MailPost email client. Sends one email with an idempotency key; 429/5xx/timeout raise TransientSendError, other 4xx PermanentSendError. Fixed sender address."
+        },
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        }
+      ]
+    },
+    {
+      "id": "AK-05",
+      "project": "project-b",
+      "text": "Send order emails from each merchant's own sender address.",
+      "candidates": [
+        {
+          "id": "M-EMAIL",
+          "entry": "notification-service/src/notifications/email.py",
+          "symbol": "MailPostClient",
+          "what": "Python: MailPost email client. Sends one email with an idempotency key; 429/5xx/timeout raise TransientSendError, other 4xx PermanentSendError. Fixed sender address."
+        },
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        }
+      ]
+    },
+    {
+      "id": "AK-06",
+      "project": "project-b",
+      "text": "Our order-events worker is written in Python 3.11. It must verify HMAC-SHA256 signatures on requests from internal callers, using a key id and a shared secret.",
+      "candidates": [
+        {
+          "id": "M-AUTH",
+          "entry": "notification-service/src/notifications/auth.py",
+          "symbol": "require_api_key",
+          "what": "Python/FastAPI: verifies X-API-Key-Id + X-Signature = HMAC-SHA256(secret, body) for internal callers. No OAuth2/JWT."
+        }
+      ]
+    },
+    {
+      "id": "AK-07",
+      "project": "project-b",
+      "text": "Send order notifications by email and SMS, where callers authenticate with AuthHarbor OAuth2 JWTs instead of shared keys.",
+      "candidates": [
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        },
+        {
+          "id": "M-AUTH",
+          "entry": "notification-service/src/notifications/auth.py",
+          "symbol": "require_api_key",
+          "what": "Python/FastAPI: verifies X-API-Key-Id + X-Signature = HMAC-SHA256(secret, body) for internal callers. No OAuth2/JWT."
+        }
+      ]
+    },
+    {
+      "id": "AK-08",
+      "project": "project-b",
+      "text": "Verify the signature on MailPost webhook calls before accepting any delivery event.",
+      "candidates": [
+        {
+          "id": "E-WEBHOOK",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/webhooks/mailpost",
+          "what": "HTTP endpoint: receives MailPost delivery events and updates message status. Signature verification is not implemented."
+        }
+      ]
+    },
+    {
+      "id": "AK-09",
+      "project": "project-b",
+      "text": "Seed a fresh environment with demo products so the storefront has something to show.",
+      "candidates": [
+        {
+          "id": "J-SEED",
+          "entry": "notification-service/scripts/seed_templates.py",
+          "symbol": "main",
+          "what": "Python script: loads two launch templates into a local TemplateStore for manual testing."
+        }
+      ]
+    },
+    {
+      "id": "AK-10",
+      "project": "project-b",
+      "text": "Our order-events worker is written in Python 3.11. It must render email subjects and bodies from named templates with variables, and fail when a variable is missing.",
+      "candidates": [
+        {
+          "id": "M-TPL",
+          "entry": "notification-service/src/notifications/templates.py",
+          "symbol": "TemplateStore",
+          "what": "Python: versioned email/SMS templates (Jinja2, strict variables). publish/get/render a version. In-memory; one global set of templates, no tenants."
+        },
+        {
+          "id": "J-SEED",
+          "entry": "notification-service/scripts/seed_templates.py",
+          "symbol": "main",
+          "what": "Python script: loads two launch templates into a local TemplateStore for manual testing."
+        }
+      ]
+    },
+    {
+      "id": "AK-11",
+      "project": "project-b",
+      "text": "Let shoppers log in to the storefront with an email and password, and keep them signed in with a session.",
+      "candidates": [
+        {
+          "id": "M-AUTH",
+          "entry": "notification-service/src/notifications/auth.py",
+          "symbol": "require_api_key",
+          "what": "Python/FastAPI: verifies X-API-Key-Id + X-Signature = HMAC-SHA256(secret, body) for internal callers. No OAuth2/JWT."
+        }
+      ]
+    },
+    {
+      "id": "AK-12",
+      "project": "project-b",
+      "text": "Discount codes and promotions with start and end dates.",
+      "candidates": []
+    },
+    {
+      "id": "AK-13",
+      "project": "project-b",
+      "text": "Calculate VAT for orders shipped to different EU countries.",
+      "candidates": []
+    },
+    {
+      "id": "AK-14",
+      "project": "project-b",
+      "text": "Our order-events worker is written in Python 3.11. It must enforce a message status state machine (queued, sent, delivered, bounced, failed) and keep each message's history.",
+      "candidates": [
+        {
+          "id": "M-TRACK",
+          "entry": "notification-service/src/notifications/tracking.py",
+          "symbol": "DeliveryTracker",
+          "what": "Python: message status state machine (queued -> sent -> delivered/bounced/failed) with per-message history; maps MailPost webhook events. In-memory."
+        }
+      ]
+    },
+    {
+      "id": "AK-15",
+      "project": "project-b",
+      "text": "Our MailPost account must report each email's delivered or bounced event back to the service that sent it.",
+      "candidates": [
+        {
+          "id": "E-WEBHOOK",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/webhooks/mailpost",
+          "what": "HTTP endpoint: receives MailPost delivery events and updates message status. Signature verification is not implemented."
+        },
+        {
+          "id": "M-TRACK",
+          "entry": "notification-service/src/notifications/tracking.py",
+          "symbol": "DeliveryTracker",
+          "what": "Python: message status state machine (queued -> sent -> delivered/bounced/failed) with per-message history; maps MailPost webhook events. In-memory."
+        }
+      ]
+    },
+    {
+      "id": "AK-16",
+      "project": "project-b",
+      "text": "Track delivery for both email and SMS, including the carrier's SMS delivery receipts.",
+      "candidates": [
+        {
+          "id": "M-TRACK",
+          "entry": "notification-service/src/notifications/tracking.py",
+          "symbol": "DeliveryTracker",
+          "what": "Python: message status state machine (queued -> sent -> delivered/bounced/failed) with per-message history; maps MailPost webhook events. In-memory."
+        },
+        {
+          "id": "M-SMS",
+          "entry": "notification-service/src/notifications/sms.py",
+          "symbol": "TextRelayClient",
+          "what": "Python: TextRelay SMS client. Validates E.164 numbers and max 459 chars; transient/permanent errors. Delivery receipts are not consumed."
+        }
+      ]
+    },
+    {
+      "id": "AK-17",
+      "project": "project-b",
+      "text": "Award loyalty points per order and let shoppers redeem them at checkout.",
+      "candidates": []
+    },
+    {
+      "id": "AK-18",
+      "project": "project-b",
+      "text": "Keep every published version of a message template and render a specific older version on request.",
+      "candidates": [
+        {
+          "id": "M-TPL",
+          "entry": "notification-service/src/notifications/templates.py",
+          "symbol": "TemplateStore",
+          "what": "Python: versioned email/SMS templates (Jinja2, strict variables). publish/get/render a version. In-memory; one global set of templates, no tenants."
+        }
+      ]
+    },
+    {
+      "id": "AK-19",
+      "project": "project-b",
+      "text": "Before calling the SMS provider, validate that the phone number is E.164 and reject bodies longer than three concatenated segments.",
+      "candidates": [
+        {
+          "id": "M-SMS",
+          "entry": "notification-service/src/notifications/sms.py",
+          "symbol": "TextRelayClient",
+          "what": "Python: TextRelay SMS client. Validates E.164 numbers and max 459 chars; transient/permanent errors. Delivery receipts are not consumed."
+        }
+      ]
+    },
+    {
+      "id": "AK-20",
+      "project": "project-b",
+      "text": "Receive PayLane payment webhooks and update each order's payment status.",
+      "candidates": [
+        {
+          "id": "E-WEBHOOK",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/webhooks/mailpost",
+          "what": "HTTP endpoint: receives MailPost delivery events and updates message status. Signature verification is not implemented."
+        }
+      ]
+    },
+    {
+      "id": "AK-21",
+      "project": "project-b",
+      "text": "Retry failed card payments with the payment provider using backoff, without ever charging a shopper twice.",
+      "candidates": [
+        {
+          "id": "M-RETRY",
+          "entry": "notification-service/src/notifications/retry.py",
+          "symbol": "schedule_retry",
+          "what": "Python: Redis retry scheduling for notification jobs. Exponential backoff (2s base, 300s cap, +/-20% jitter), max 5 retries, then a dead-letter list; promote_due_retries moves due jobs back to pending."
+        }
+      ]
+    },
+    {
+      "id": "AK-22",
+      "project": "project-b",
+      "text": "Send two-factor login codes to shoppers by voice call.",
+      "candidates": [
+        {
+          "id": "M-SMS",
+          "entry": "notification-service/src/notifications/sms.py",
+          "symbol": "TextRelayClient",
+          "what": "Python: TextRelay SMS client. Validates E.164 numbers and max 459 chars; transient/permanent errors. Delivery receipts are not consumed."
+        }
+      ]
+    },
+    {
+      "id": "AK-23",
+      "project": "project-b",
+      "text": "The customer-support dashboard must look up the current delivery status of a notification by its message id.",
+      "candidates": [
+        {
+          "id": "E-STATUS",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "GET /v1/notifications/{message_id}",
+          "what": "HTTP endpoint: returns the current status of one message (queued, sent, delivered, failed, bounced). HMAC API key."
+        },
+        {
+          "id": "M-TRACK",
+          "entry": "notification-service/src/notifications/tracking.py",
+          "symbol": "DeliveryTracker",
+          "what": "Python: message status state machine (queued -> sent -> delivered/bounced/failed) with per-message history; maps MailPost webhook events. In-memory."
+        }
+      ]
+    },
+    {
+      "id": "AK-24",
+      "project": "project-b",
+      "text": "Track parcel shipments with the courier: in transit, out for delivery, delivered.",
+      "candidates": [
+        {
+          "id": "M-TRACK",
+          "entry": "notification-service/src/notifications/tracking.py",
+          "symbol": "DeliveryTracker",
+          "what": "Python: message status state machine (queued -> sent -> delivered/bounced/failed) with per-message history; maps MailPost webhook events. In-memory."
+        },
+        {
+          "id": "E-STATUS",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "GET /v1/notifications/{message_id}",
+          "what": "HTTP endpoint: returns the current status of one message (queued, sent, delivered, failed, bounced). HMAC API key."
+        }
+      ]
+    },
+    {
+      "id": "AK-25",
+      "project": "project-b",
+      "text": "Our order-events worker is written in Python 3.11. It must compute retry delays with exponential backoff, a maximum delay and random jitter.",
+      "candidates": [
+        {
+          "id": "M-RETRY",
+          "entry": "notification-service/src/notifications/retry.py",
+          "symbol": "schedule_retry",
+          "what": "Python: Redis retry scheduling for notification jobs. Exponential backoff (2s base, 300s cap, +/-20% jitter), max 5 retries, then a dead-letter list; promote_due_retries moves due jobs back to pending."
+        }
+      ]
+    },
+    {
+      "id": "AK-26",
+      "project": "project-b",
+      "text": "Send mobile push notifications to shoppers' phones when an order ships.",
+      "candidates": [
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        },
+        {
+          "id": "M-SMS",
+          "entry": "notification-service/src/notifications/sms.py",
+          "symbol": "TextRelayClient",
+          "what": "Python: TextRelay SMS client. Validates E.164 numbers and max 459 chars; transient/permanent errors. Delivery receipts are not consumed."
+        }
+      ]
+    },
+    {
+      "id": "AK-27",
+      "project": "project-b",
+      "text": "Show prices in the shopper's local currency.",
+      "candidates": []
+    },
+    {
+      "id": "AK-28",
+      "project": "project-b",
+      "text": "Run overnight jobs that build sales reports, queued so they can be retried if one fails.",
+      "candidates": [
+        {
+          "id": "M-RETRY",
+          "entry": "notification-service/src/notifications/retry.py",
+          "symbol": "schedule_retry",
+          "what": "Python: Redis retry scheduling for notification jobs. Exponential backoff (2s base, 300s cap, +/-20% jitter), max 5 retries, then a dead-letter list; promote_due_retries moves due jobs back to pending."
+        }
+      ]
+    },
+    {
+      "id": "AK-29",
+      "project": "project-b",
+      "text": "Send an SMS to a shopper's phone (E.164 number) when their parcel is out for delivery, through the existing notification service.",
+      "candidates": [
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        },
+        {
+          "id": "M-SMS",
+          "entry": "notification-service/src/notifications/sms.py",
+          "symbol": "TextRelayClient",
+          "what": "Python: TextRelay SMS client. Validates E.164 numbers and max 459 chars; transient/permanent errors. Delivery receipts are not consumed."
+        }
+      ]
+    },
+    {
+      "id": "AK-30",
+      "project": "project-b",
+      "text": "Retry failed notification sends with exponential backoff inside the Node.js/TypeScript storefront runtime; no Python services may be added.",
+      "candidates": [
+        {
+          "id": "M-RETRY",
+          "entry": "notification-service/src/notifications/retry.py",
+          "symbol": "schedule_retry",
+          "what": "Python: Redis retry scheduling for notification jobs. Exponential backoff (2s base, 300s cap, +/-20% jitter), max 5 retries, then a dead-letter list; promote_due_retries moves due jobs back to pending."
+        }
+      ]
+    },
+    {
+      "id": "AK-31",
+      "project": "project-b",
+      "text": "Generate a PDF invoice for every order.",
+      "candidates": []
+    },
+    {
+      "id": "AK-32",
+      "project": "project-b",
+      "text": "Score each order for fraud risk before it is accepted.",
+      "candidates": []
+    },
+    {
+      "id": "AK-33",
+      "project": "project-b",
+      "text": "Resize and crop product photos for different screen sizes.",
+      "candidates": []
+    },
+    {
+      "id": "AK-34",
+      "project": "project-b",
+      "text": "A shopping cart that stays the same across the shopper's devices.",
+      "candidates": []
+    },
+    {
+      "id": "AK-35",
+      "project": "project-b",
+      "text": "Each merchant (tenant) must have its own branded version of every email template.",
+      "candidates": [
+        {
+          "id": "M-TPL",
+          "entry": "notification-service/src/notifications/templates.py",
+          "symbol": "TemplateStore",
+          "what": "Python: versioned email/SMS templates (Jinja2, strict variables). publish/get/render a version. In-memory; one global set of templates, no tenants."
+        },
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        }
+      ]
+    },
+    {
+      "id": "AK-36",
+      "project": "project-b",
+      "text": "Product search that tolerates typos.",
+      "candidates": []
+    },
+    {
+      "id": "AK-37",
+      "project": "project-b",
+      "text": "When calling our email provider, classify errors as retryable (429, 5xx, timeouts) or permanent (other 4xx), and send an idempotency key so a retry never sends twice.",
+      "candidates": [
+        {
+          "id": "M-EMAIL",
+          "entry": "notification-service/src/notifications/email.py",
+          "symbol": "MailPostClient",
+          "what": "Python: MailPost email client. Sends one email with an idempotency key; 429/5xx/timeout raise TransientSendError, other 4xx PermanentSendError. Fixed sender address."
+        },
+        {
+          "id": "M-SMS",
+          "entry": "notification-service/src/notifications/sms.py",
+          "symbol": "TextRelayClient",
+          "what": "Python: TextRelay SMS client. Validates E.164 numbers and max 459 chars; transient/permanent errors. Delivery receipts are not consumed."
+        }
+      ]
+    },
+    {
+      "id": "AK-38",
+      "project": "project-b",
+      "text": "The order service must send a 'your order has shipped' email to the shopper through the company's notification platform, given a template name and variables.",
+      "candidates": [
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        },
+        {
+          "id": "M-EMAIL",
+          "entry": "notification-service/src/notifications/email.py",
+          "symbol": "MailPostClient",
+          "what": "Python: MailPost email client. Sends one email with an idempotency key; 429/5xx/timeout raise TransientSendError, other 4xx PermanentSendError. Fixed sender address."
+        }
+      ]
+    },
+    {
+      "id": "AK-39",
+      "project": "project-b",
+      "text": "Handle 20,000 order notifications per minute at peak, with EU merchants' notification records stored only in the EU.",
+      "candidates": [
+        {
+          "id": "E-SEND",
+          "entry": "notification-service/src/notifications/api.py",
+          "symbol": "POST /v1/notifications",
+          "what": "HTTP endpoint: renders a named template and queues one email or SMS (channel email|sms). Callers authenticate with an HMAC API key."
+        },
+        {
+          "id": "M-RETRY",
+          "entry": "notification-service/src/notifications/retry.py",
+          "symbol": "schedule_retry",
+          "what": "Python: Redis retry scheduling for notification jobs. Exponential backoff (2s base, 300s cap, +/-20% jitter), max 5 retries, then a dead-letter list; promote_due_retries moves due jobs back to pending."
+        }
+      ]
+    },
+    {
+      "id": "AK-40",
+      "project": "project-b",
+      "text": "Dead-letter a job after a maximum number of retries, and move retries whose time has come back onto the pending queue, using Redis.",
+      "candidates": [
+        {
+          "id": "M-RETRY",
+          "entry": "notification-service/src/notifications/retry.py",
+          "symbol": "schedule_retry",
+          "what": "Python: Redis retry scheduling for notification jobs. Exponential backoff (2s base, 300s cap, +/-20% jitter), max 5 retries, then a dead-letter list; promote_due_retries moves due jobs back to pending."
+        }
+      ]
+    }
+  ]
+}
