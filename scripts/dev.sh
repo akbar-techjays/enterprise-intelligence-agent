@@ -76,7 +76,8 @@ docker exec -e PGOPTIONS="-c client_min_messages=warning" eia-postgres psql -q -
    ALTER TABLE features ADD COLUMN IF NOT EXISTS usage TEXT; \
    ALTER TABLE features ADD COLUMN IF NOT EXISTS dependencies TEXT[] NOT NULL DEFAULT '{}'; \
    ALTER TABLE features ADD COLUMN IF NOT EXISTS owner TEXT; \
-   ALTER TABLE features ADD COLUMN IF NOT EXISTS location JSONB;" >/dev/null
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS location JSONB; \
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS unit TEXT CHECK (unit IN ('module','endpoint'));" >/dev/null
 ok "Postgres ready"
 
 bold "3/6 LLM gateway (SubAPI on :$LLM_PORT)"

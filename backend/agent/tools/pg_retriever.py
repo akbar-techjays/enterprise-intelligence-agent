@@ -98,6 +98,7 @@ def _feature_record(r) -> dict:
         location = {k: v for k, v in location.items() if v is not None}
     return {
         "name": r["name"],
+        "unit": r["unit"] if location else None,
         "reuse_type": r["reuse_type"],
         "usage": r["usage"] if location else None,
         "dependencies": list(r["dependencies"] or []),
@@ -252,7 +253,7 @@ class PgRetriever:
         caps = normalize_capabilities(capabilities or [])
         sql = """
             SELECT f.id, f.name, f.description, f.capabilities, f.implementation_status, f.tech_stack,
-                   f.reuse_type, f.usage, f.dependencies, f.owner, f.location,
+                   f.unit, f.reuse_type, f.usage, f.dependencies, f.owner, f.location,
                    loc.chunk_id AS location_chunk_id, loc.title AS location_title, loc.doc_type AS location_doc_type,
                    loc.repo_url AS location_repo_url, loc.branch AS location_branch,
                    p.slug AS project, e.path, e.evidence_type, e.commit_sha, e.branch, e.start_line, e.end_line,

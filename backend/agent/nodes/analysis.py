@@ -189,7 +189,7 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
         reads = _evidence_reads(c, state, retriever)
         ids = pack.add_all(reads, limit=5) + pack.add_all([s for s in c["sources"] if s.get("content")], limit=5)
         facts = {cap: e["status"] for cap, e in c["capability_evidence"].items()}
-        records = [{k: r[k] for k in ("name", "reuse_type", "usage", "dependencies")} | {
+        records = [{k: r.get(k) for k in ("name", "unit", "reuse_type", "usage", "dependencies")} | {
                     "location": f'{r["location"]["path"]}:{r["location"]["lines"]}' if r["location"] else None}
                    for r in c.get("features", [])]
         blocks.append(

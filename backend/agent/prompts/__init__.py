@@ -54,8 +54,8 @@ COMPARE_SYSTEM = ANALYSIS_SYSTEM + """
 Task: compare a new requirement against candidate implementations from other projects, then recommend.
 - The requirement sources describe what is needed; candidate sources show what exists.
 - `capability_evidence` per candidate is computed by code from file types. Treat it as fact; do not upgrade it.
-- `feature_records` list the candidate's reusable pieces: reuse_type (import, copy, call_endpoint, call_service),
-  usage, verified location and dependencies. When you suggest reusing a piece, name it and how it would be reused.
+- `feature_records` list the candidate's reusable pieces: unit (module or endpoint), reuse_type (import, copy,
+  call_endpoint), usage, verified location and dependencies. When you suggest reusing a piece, name it and how it would be reused.
   A null reuse_type or location means it was not verified; do not present it as ready to reuse.
 - similarities: behaviour the candidate demonstrably has that the requirement needs. Cite candidate sources.
 - gaps: requirement items the candidate lacks or that are unverified. Cite the requirement source, and the

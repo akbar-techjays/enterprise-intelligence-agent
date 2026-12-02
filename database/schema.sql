@@ -125,8 +125,10 @@ CREATE TABLE features (
     capabilities           TEXT[] NOT NULL DEFAULT '{}',   -- email, sms, retry, tracking...
     tech_stack             TEXT[] NOT NULL DEFAULT '{}',
     -- Feature record (week-1 decision 2): how to reuse it and exactly where it lives
+    unit                   TEXT CHECK (unit IN ('module','endpoint')),
+                                       -- decision 1, from the verified location; NULL = no location
     reuse_type             TEXT CHECK (reuse_type IN ('import','copy','call_endpoint','call_service')),
-                                       -- NULL = the proposed type did not match the code
+                                       -- NULL = the proposed type did not match the code; call_service is phase 2
     usage                  TEXT,       -- e.g. "schedule_retry(r, job)" or "POST /v1/notifications"
     dependencies           TEXT[] NOT NULL DEFAULT '{}',   -- only names found in the project's code/config
     owner                  TEXT,       -- owning project/team

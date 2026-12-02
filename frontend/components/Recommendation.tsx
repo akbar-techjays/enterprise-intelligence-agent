@@ -140,6 +140,9 @@ const REUSE: Record<string, { label: string; icon: LucideIcon; hint: string }> =
 
 function ReusablePieces({ records, onOpenFile }: { records: FeatureRecord[]; onOpenFile: (c: Citation) => void }) {
   if (!records.length) return null;
+  // Endpoints first (call them, nothing to copy), then modules, then anything unverified.
+  const order = (r: FeatureRecord) => (r.unit === "endpoint" ? 0 : r.unit === "module" ? 1 : 2);
+  records = [...records].sort((a, b) => order(a) - order(b));
   return (
     <div>
       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-400">
@@ -157,6 +160,11 @@ function ReusablePieces({ records, onOpenFile }: { records: FeatureRecord[]; onO
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-sm font-medium">{r.name}</span>
+                  {r.unit && (
+                    <Badge title={r.unit === "endpoint" ? "One HTTP route of a running service" : "Code in one file you can import or copy"}>
+                      {r.unit === "endpoint" ? "Endpoint" : "Module"}
+                    </Badge>
+                  )}
                   {t ? (
                     <Badge tone="blue" title={t.hint}>
                       {t.label}

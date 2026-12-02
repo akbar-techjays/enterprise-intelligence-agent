@@ -26,6 +26,7 @@ export type CapabilityEvidence = Record<string, { status: string; paths: string[
 
 export type FeatureRecord = {
   name: string;
+  unit: "module" | "endpoint" | null;
   reuse_type: "import" | "copy" | "call_endpoint" | "call_service" | null;
   usage: string | null;
   dependencies: string[];
