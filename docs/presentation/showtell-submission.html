@@ -1,0 +1,129 @@
+<title>Show &amp; Tell Submission</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one narrow column of four submission fields, each a copyable block, then the fallback-recording plan. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1b2130; --muted: #5b6577; --line: #dde1e8;
+  --accent: #2f5bd3; --accent-soft: #e8eefc; --warn: #a35a00; --warn-soft: #fff3e0;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151c; --surface: #1a1f29; --fg: #e6e9f0; --muted: #9aa3b5; --line: #2b3240;
+  --accent: #7d9cff; --accent-soft: #1f2a45; --warn: #ffb35c; --warn-soft: #33261a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12151c; --surface: #1a1f29; --fg: #e6e9f0; --muted: #9aa3b5; --line: #2b3240;
+  --accent: #7d9cff; --accent-soft: #1f2a45; --warn: #ffb35c; --warn-soft: #33261a; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 1.25rem; }
+header { display: grid; gap: .4rem; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 600 2rem/1.15 var(--display); margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); margin: 0; max-width: 62ch; }
+.toolbar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.field { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.25rem; display: grid; gap: .6rem; min-width: 0; }
+.field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.field h2 { font: 600 1.05rem/1.3 var(--display); margin: 0; }
+.field h2 small { font: 400 .85rem var(--body); color: var(--muted); }
+.answer { min-width: 0; }
+.answer p { margin: 0 0 .5rem; }
+.answer ul { margin: 0; padding-left: 1.2rem; display: grid; gap: .45rem; }
+.answer b { font-weight: 600; }
+.pill { display: inline-block; font: 600 1.1rem var(--display); color: var(--accent); background: var(--accent-soft); padding: .2rem .7rem; border-radius: 6px; }
+code { font: .88em var(--mono); background: var(--accent-soft); padding: 0 .3em; border-radius: 4px; }
+button { font: 500 13px var(--body); color: var(--accent); background: transparent; border: 1px solid var(--accent); border-radius: 6px; padding: .35rem .8rem; cursor: pointer; }
+button:hover { background: var(--accent-soft); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: var(--surface); }
+.status { font-size: 13px; color: var(--muted); min-height: 1em; }
+.fallback { background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 10px; padding: 1.1rem 1.25rem; display: grid; gap: .6rem; }
+.fallback h2 { font: 600 1.05rem/1.3 var(--display); margin: 0; color: var(--warn); }
+.fallback p { margin: 0; }
+ol.script { margin: 0; padding: 0; list-style: none; display: grid; gap: .4rem; }
+ol.script li { display: grid; grid-template-columns: 4.2rem 1fr; gap: .75rem; }
+ol.script .t { font: 500 13px/1.6 var(--mono); color: var(--warn); font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { h1 { font-size: 1.6rem; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">AI Bootcamp · Week 1 Show &amp; Tell</span>
+    <h1>Enterprise Intelligence Agent</h1>
+    <p class="sub">The four submission fields, ready to paste. Each block has its own Copy button.</p>
+    <div class="toolbar">
+      <button class="primary" id="copy-all" type="button">Copy all four fields</button>
+      <span class="status" id="status" role="status"></span>
+    </div>
+  </header>
+
+  <section class="field" data-label="Framework Used">
+    <div class="field-head"><h2>Framework Used</h2><button type="button" class="copy">Copy</button></div>
+    <div class="answer"><span class="pill">LangGraph</span></div>
+  </section>
+
+  <section class="field" data-label="Real-Time Use Case & Architecture">
+    <div class="field-head"><h2>Real-Time Use Case &amp; Architecture <small>(2 bullets)</small></h2><button type="button" class="copy">Copy</button></div>
+    <div class="answer"><ul>
+      <li><b>Use case:</b> An enterprise knowledge agent. It answers "what is the policy?", "how does this system work and why?" and "have we built this before, can we reuse it?", citing every claim to a doc or to code (file and lines). It refuses projects the user cannot see and says "not recorded" instead of guessing. A <code>/capture-system</code> skill writes a verified system card for each repo, and a GitHub Action keeps the cards current on every merge.</li>
+      <li><b>Architecture:</b> A Next.js UI with live step streaming → FastAPI → one LangGraph graph of 18 nodes. Only 3 nodes call Claude (Haiku to understand the question, Sonnet to compare and to answer). Routing, permissions, evidence checks and confidence labels are plain code. Search is hybrid keyword + vector on Postgres/pgvector, or an in-memory index when offline. A reuse suggestion pauses with <code>interrupt()</code> and the Postgres checkpointer until the requesting team's lead approves, then resumes. A reuse question compares each candidate project in parallel with LangGraph <code>Send</code>, and follow-up questions such as "is it tested?" are read with the chat's earlier turns from the LangGraph store.</li>
+    </ul></div>
+  </section>
+
+  <section class="field" data-label="What's Working + Latency/Guardrail Lessons">
+    <div class="field-head"><h2>What's Working + Latency/Guardrail Lessons</h2><button type="button" class="copy">Copy</button></div>
+    <div class="answer"><ul>
+      <li><b>Working:</b> Golden questions 18–20/20 on the full stack (100% citation recall, 0 safety violations); 19/20 offline with no model or database; 7/7 system-card questions; reuse finding 100% with 100% precision on the practice set; a system card for Netflix Dispatch (72k lines) in about 8 min, with 226 verified claims and 6 docs-vs-code mismatches found; 99 tests pass.</li>
+      <li><b>Latency:</b> About 10 s for policy and "how does it work" questions (2 model calls, about 13k input tokens); about 38 s for a reuse search (about 33k tokens), down from about 50 s after the per-candidate comparisons were run in parallel. Every step is traced with its time and tokens.</li>
+      <li><b>Guardrail lessons:</b> The model proposes and code decides. Citations are checked, and card claims are checked against the cited file lines. "Not recorded" beats a guess. Cards needed their own source budget so they did not push out the PRD. A silent fallback bug (the model returned a project name where code expected an id) taught us to label every fallback. Empty gateway replies are retried once, then fall back to rules.</li>
+    </ul></div>
+  </section>
+
+  <section class="field" data-label="Where You Need Help / Blockers">
+    <div class="field-head"><h2>Where You Need Help / Blockers</h2><button type="button" class="copy">Copy</button></div>
+    <div class="answer"><ul>
+      <li>Two senior engineers to label the 40-requirement answer key for reuse.</li>
+      <li>Approval and an API key to run on real company repos.</li>
+      <li>A real developer to try the "why was it built this way" interview.</li>
+      <li>Intent misreads on two golden questions (GC-007, GC-016), and gateway timeouts and rate limits.</li>
+    </ul></div>
+  </section>
+
+  <section class="fallback">
+    <h2>Mandatory: 2-minute fallback recording</h2>
+    <p>Ready in case of live API or rate-limit hiccups. Recorded with Cmd+Shift+5.</p>
+    <ol class="script">
+      <li><span class="t">0:00–0:30</span><span>Ask the work-from-home policy question and open the step trace.</span></li>
+      <li><span class="t">0:30–0:50</span><span>Ask "Why was push removed?" and show the "not recorded" answer.</span></li>
+      <li><span class="t">0:50–1:40</span><span>Find reusable work, click Request approval, switch to the Storefront lead and approve.</span></li>
+      <li><span class="t">1:40–2:00</span><span>Show the Systems page diagrams.</span></li>
+    </ol>
+  </section>
+</div>
+
+<script>
+const status = document.getElementById('status');
+function textOf(section) {
+  const label = section.dataset.label;
+  const items = [...section.querySelectorAll('.answer li')].map(li => '• ' + li.innerText.trim());
+  return label + ':\n' + (items.length ? items.join('\n') : section.querySelector('.answer').innerText.trim());
+}
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); status.textContent = msg; }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); status.textContent = msg; } catch (_) { status.textContent = 'Copy blocked. Select the text and copy it by hand.'; }
+    ta.remove();
+  }
+  setTimeout(() => { status.textContent = ''; }, 2500);
+}
+document.querySelectorAll('.field .copy').forEach(b => b.addEventListener('click', () => {
+  const s = b.closest('.field'); copy(textOf(s), 'Copied: ' + s.dataset.label);
+}));
+document.getElementById('copy-all').addEventListener('click', () => {
+  copy([...document.querySelectorAll('.field')].map(textOf).join('\n\n'), 'Copied all four fields');
+});
+</script>

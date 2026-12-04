@@ -82,8 +82,15 @@ export const api = {
   health: () => call<Health>("/health", ""),
   users: () => call<DevUser[]>("/api/v1/users", ""),
   projects: (user: string) => call<Project[]>("/api/v1/projects", user),
-  ask: (user: string, query: string, projectId: string | undefined, onStep: (s: StepEvent) => void, signal?: AbortSignal) =>
-    stream("/api/v1/assistant/stream", user, { query, project_id: projectId || null }, onStep, signal),
+  ask: (
+    user: string,
+    query: string,
+    projectId: string | undefined,
+    onStep: (s: StepEvent) => void,
+    signal?: AbortSignal,
+    conversationId?: string,
+  ) =>
+    stream("/api/v1/assistant/stream", user, { query, project_id: projectId || null, conversation_id: conversationId ?? null }, onStep, signal),
   discover: (user: string, projectId: string, requirement: string, onStep: (s: StepEvent) => void, signal?: AbortSignal) =>
     stream("/api/v1/features/discover/stream", user, { project_id: projectId, requirement }, onStep, signal),
   chunk: (user: string, chunkId: string) => call<ChunkView>(`/api/v1/chunks/${chunkId}`, user),

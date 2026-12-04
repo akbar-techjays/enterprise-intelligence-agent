@@ -4,6 +4,8 @@
   uv run python -m agent.cli --no-llm "Show me the retry code in Project A" --user hr.dev@northwind.example
   uv run python -m agent.cli --project project-b "Have we built this before, and can we reuse it? Retry failed emails with backoff"
   uv run python -m agent.cli --json "..."          # the full result as JSON
+  uv run python -m agent.cli --no-llm "How many days a week can I work from home?" "and for new joiners?"
+                                                   # several questions = one conversation; later ones may be follow-ups
 
 Retriever: --local (default) reads data/ in memory, so no Docker or Postgres is needed. --pg uses the
 Postgres index built by `python -m ingestion`.
@@ -23,7 +25,8 @@ import time
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("question")
+    ap.add_argument("questions", nargs="+", metavar="question",
+                    help="one or more questions, asked in order in one conversation")
     ap.add_argument("--user", default="engineer@northwind.example")
     ap.add_argument("--project", default=None, help="the project asking, e.g. project-b for a reuse question")
     ap.add_argument("--no-llm", action="store_true", help="run without a model: keyword baseline + rules")
@@ -35,7 +38,6 @@ def main() -> int:
         os.environ.update({"LLM_PROVIDER": "subapi", "OPENAI_BASE_URL": "", "OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": ""})
 
     from agent.graph import build_graph
-    from agent.llm import llm_available
     from app.core.auth import DEV_USERS
 
     access = DEV_USERS.get(args.user)
@@ -52,18 +54,31 @@ def main() -> int:
 
         retriever = LocalRetriever()
 
-    start = time.perf_counter()
-    out = build_graph(retriever).invoke({"query": args.question, "access": access,
-                                         "requested_project": args.project, "trace": []})
-    total = int((time.perf_counter() - start) * 1000)
+    from langgraph.store.memory import InMemoryStore
+
+    graph = build_graph(retriever, store=InMemoryStore())  # the store carries earlier turns to follow-ups
+    for n, question in enumerate(args.questions, 1):
+        if n > 1:
+            print("\n" + "=" * 100 + "\n")
+        start = time.perf_counter()
+        out = graph.invoke({"query": question, "access": access, "requested_project": args.project,
+                            "conversation_id": "cli", "trace": []},
+                           {"configurable": {"thread_id": f"cli-{n}"}})
+        _print(args, question, out, int((time.perf_counter() - start) * 1000))
+    return 0
+
+
+def _print(args, question: str, out: dict, total: int) -> None:
+    from agent.llm import llm_available
 
     if args.json:
         keep = ("intent", "final_response", "citations", "recommendation", "review_status", "trace", "errors")
         print(json.dumps({k: out.get(k) for k in keep} | {"latency_ms": total}, indent=2, default=str))
-        return 0
+        return
 
     mode = "model" if llm_available() else "no model (keyword baseline + rules)"
-    print(f"Question: {args.question}\nUser: {args.user} · intent {out.get('intent')} · {mode} · "
+    print(f"Question: {question}" + (f"\nRead as a follow-up: {out['query']}" if out.get("asked") else "")
+          + f"\nUser: {args.user} · intent {out.get('intent')} · {mode} · "
           f"{'local' if not args.pg else 'postgres'} index\n")
     print(out.get("final_response", "").strip(), "\n")
     print("Trace")
@@ -83,7 +98,6 @@ def main() -> int:
     print(f"  {'total':<26}{total:>8}{calls or '':>13}{(f'{tin}/{tout}' if calls else ''):>16}")
     if out.get("errors"):
         print("\nFallbacks:", *out["errors"], sep="\n  ")
-    return 0
 
 
 if __name__ == "__main__":

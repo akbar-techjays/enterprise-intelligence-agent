@@ -1,22 +1,32 @@
 """LangGraph workflow — one orchestrated graph with specialised nodes (PRD §7.4).
 
-  START -> understand_query -> classify_intent -> check_permissions -> [route by intent]
+  START -> understand_query (reads earlier turns of the chat from the store) -> classify_intent -> check_permissions
      POLICY_SEARCH                     -> retrieve_policies ---------------------------------> verify_evidence
      PROJECT_SEARCH / TECHNICAL        -> retrieve_projects -> search_github ----------------> verify_evidence
      FEATURE_* / REUSE / IMPACT        -> retrieve_projects -> search_github -> match_features
-                                          -> compare_implementations (LLM) --------------------> verify_evidence
-     CLARIFICATION or denied-only      -> ask_clarification -> END
-  verify_evidence -> insufficient? ask_clarification -> END
+                                          -> compare_implementations (plans one job per candidate)
+                                             => compare_candidate x N (LLM, in parallel via Send)
+                                          -> merge_comparisons --------------------------------> verify_evidence
+     CLARIFICATION or denied-only      -> ask_clarification -> remember_turn -> END
+  verify_evidence -> insufficient? ask_clarification
                   -> feature intents: generate_recommendation -> human_review -> format_response
-                         -> review pending? await_review (interrupt: the source project's owner decides)
-                               approved / rejected  -> format_response -> END
-                               needs_more_analysis  -> compare_implementations (with the reviewer's note) -> ...
-                  -> otherwise: compose_answer (LLM) -> unanswerable? ask_clarification : format_response -> END
+                  -> otherwise: compose_answer (LLM) -> unanswerable? ask_clarification : format_response
+  format_response -> remember_turn (saves the turn for follow-up questions)
+                  -> review pending? await_review (interrupt: the requesting team's lead decides)
+                        approved / rejected  -> format_response -> remember_turn -> END
+                        needs_more_analysis  -> compare_implementations (with the reviewer's note) -> ...
 
-Review gate (option B): the requester sees the recommendation at once as a draft; the reuse decision waits
-for the owner of the project whose code would be reused. Pausing needs saved state, so the gate is on only
-when the graph is compiled with a checkpointer (the API passes a Postgres one). Without one (tests, evals)
-the run ends at the draft with review_status "pending".
+LangGraph features this relies on:
+  - conditional edges: the route depends on the question type and on the evidence found;
+  - Send (map-reduce): the reuse comparison fans out to one model call per candidate and joins in
+    merge_comparisons through a reducer, so three candidates take about as long as one;
+  - interrupt() + checkpointer: a reuse run pauses until a lead decides, and survives a restart;
+  - store: conversation memory across runs (each turn is its own thread, see agent/memory.py);
+  - streaming: each node's update is sent to the UI as it finishes.
+
+Review gate: the requester sees the recommendation at once as a draft. Pausing needs saved state, so the gate is
+on only when the graph is compiled with a checkpointer (the API passes a Postgres one). Without one (tests,
+evals) the run ends at the draft with review_status "pending".
 """
 
 from __future__ import annotations
@@ -24,14 +34,18 @@ from __future__ import annotations
 import time
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Send
 
+from agent.memory import remember_turn
 from agent.nodes.access import check_permissions
 from agent.nodes.analysis import (
     await_review,
+    compare_candidate,
     generate_recommendation,
     human_review,
     make_compare_implementations,
     match_features,
+    merge_comparisons,
     verify_evidence,
 )
 from agent.nodes.answer import compose_answer
@@ -73,7 +87,13 @@ def route_after_answer(state: EnterpriseAgentState) -> str:
     return "format_response" if state.get("answer", {}).get("answerable") else "ask_clarification"
 
 
-def route_after_format(state: EnterpriseAgentState) -> str:
+def fan_out_comparisons(state: EnterpriseAgentState):
+    """One Send per planned job: LangGraph runs them in parallel and waits for all before merge_comparisons."""
+    jobs = state.get("comparison_jobs") or []
+    return [Send("compare_candidate", job) for job in jobs] if jobs else "verify_evidence"
+
+
+def route_after_remember(state: EnterpriseAgentState) -> str:
     return "await_review" if state.get("review_status") == "pending" else END
 
 
@@ -110,7 +130,7 @@ def traced(name: str, fn):
     return run
 
 
-def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
+def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None, store=None):
     retriever = retriever or NullRetriever()
     g = StateGraph(EnterpriseAgentState)
 
@@ -125,12 +145,15 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
     _add(g, "search_github", make_search_github(retriever))
     _add(g, "match_features", match_features)
     _add(g, "compare_implementations", make_compare_implementations(retriever))
+    _add(g, "compare_candidate", compare_candidate)
+    _add(g, "merge_comparisons", merge_comparisons)
     _add(g, "verify_evidence", verify_evidence)
     _add(g, "generate_recommendation", generate_recommendation)
     _add(g, "human_review", human_review)
     _add(g, "compose_answer", compose_answer)
     _add(g, "ask_clarification", ask_clarification)
     _add(g, "format_response", format_response)
+    _add(g, "remember_turn", remember_turn)
     if checkpointer is not None:
         g.add_node("await_review", await_review)  # pauses via interrupt(); not timed
 
@@ -146,7 +169,9 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
     g.add_edge("retrieve_projects", "search_github")
     g.add_conditional_edges("search_github", route_after_github, ["match_features", "verify_evidence"])
     g.add_edge("match_features", "compare_implementations")
-    g.add_edge("compare_implementations", "verify_evidence")
+    g.add_conditional_edges("compare_implementations", fan_out_comparisons, ["compare_candidate", "verify_evidence"])
+    g.add_edge("compare_candidate", "merge_comparisons")
+    g.add_edge("merge_comparisons", "verify_evidence")
     g.add_conditional_edges(
         "verify_evidence",
         route_after_verify,
@@ -155,11 +180,12 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
     g.add_conditional_edges("compose_answer", route_after_answer, ["format_response", "ask_clarification"])
     g.add_edge("generate_recommendation", "human_review")
     g.add_edge("human_review", "format_response")
-    g.add_edge("ask_clarification", END)
+    g.add_edge("ask_clarification", "remember_turn")
+    g.add_edge("format_response", "remember_turn")
     if checkpointer is not None:
-        g.add_conditional_edges("format_response", route_after_format, ["await_review", END])
+        g.add_conditional_edges("remember_turn", route_after_remember, ["await_review", END])
         g.add_conditional_edges("await_review", route_after_review, ["compare_implementations", "format_response"])
     else:
-        g.add_edge("format_response", END)
+        g.add_edge("remember_turn", END)
 
-    return g.compile(checkpointer=checkpointer)
+    return g.compile(checkpointer=checkpointer, store=store)

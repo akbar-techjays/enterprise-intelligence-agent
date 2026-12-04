@@ -7,12 +7,14 @@ lets tests run offline.
 
 from __future__ import annotations
 
+import json
 import re
 
 from pydantic import BaseModel, Field
 
 from agent.capabilities import normalize_capabilities
 from agent.llm import get_llm, llm_available
+from agent.memory import load_history
 from agent.projects import STATIC_ALIASES, resolve_projects
 from agent.prompts import UNDERSTAND_SYSTEM
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
@@ -34,6 +36,9 @@ CAPABILITY_TERMS = {
     "notification": ["notification", "notify"],
 }
 PROJECT_PATTERN = re.compile(r"\bproject[\s-]?([abc])\b", re.IGNORECASE)
+# A follow-up leans on the previous turn: it opens with a connector, or is short and points back with a pronoun.
+FOLLOW_UP_START = re.compile(r"^\s*(and|also|what about|how about|same for|what if|for|but|then)\b", re.IGNORECASE)
+POINTS_BACK = re.compile(r"\b(it|its|that|this|those|these|they|them|there|same)\b", re.IGNORECASE)
 
 
 class QueryUnderstanding(BaseModel):
@@ -50,6 +55,10 @@ class QueryUnderstanding(BaseModel):
     constraints: list[str]
     clarification_question: str | None = Field(
         default=None, description="Only when intent is CLARIFICATION: the single question to ask"
+    )
+    standalone_question: str | None = Field(
+        default=None,
+        description="Only for a follow-up that depends on <previous_turns>: the full question on its own. Else null.",
     )
 
 
@@ -98,13 +107,37 @@ def _keyword_baseline(query: str) -> QueryUnderstanding:
     )
 
 
+def _baseline_follow_up(query: str, history: list[dict]) -> str | None:
+    """Without a model: a short question that leans on the last turn becomes "<last question> Follow-up: <q>"."""
+    if not history:
+        return None
+    words = query.split()
+    if FOLLOW_UP_START.search(query) or (len(words) <= 8 and POINTS_BACK.search(query)):
+        return f"{history[-1].get('standalone') or history[-1].get('question')} Follow-up: {query}"
+    return None
+
+
+def _with_history(query: str, history: list[dict]) -> str:
+    if not history:
+        return query
+    turns = [{k: t.get(k) for k in ("question", "intent", "projects", "capabilities", "answer")} for t in history]
+    return (f"<previous_turns>\n{json.dumps(turns, ensure_ascii=False)}\n</previous_turns>\n"
+            f"<question>\n{query}\n</question>")
+
+
 def understand_query(state: EnterpriseAgentState) -> dict:
     query = state["query"].strip()
+    history = load_history(state)
     if llm_available():
-        result = get_llm().structured(system=UNDERSTAND_SYSTEM, user=query, schema=QueryUnderstanding, fast=True)
+        result = get_llm().structured(system=UNDERSTAND_SYSTEM, user=_with_history(query, history),
+                                      schema=QueryUnderstanding, fast=True)
         source = "llm"
+        standalone = (result.standalone_question or "").strip() if history else ""
     else:
-        result = _keyword_baseline(query)
+        standalone = _baseline_follow_up(query, history) or ""
+        result = _keyword_baseline(standalone or query)
+        if standalone and not result.projects:  # "is it tested?" keeps the project the last turn was about
+            result.projects = list(history[-1].get("projects") or [])
         source = "keyword_baseline"
 
     projects = result.projects or ([state["requested_project"]] if state.get("requested_project") else [])
@@ -113,7 +146,11 @@ def understand_query(state: EnterpriseAgentState) -> dict:
     if not requested and result.requesting_project:
         slugs, _ = resolve_projects([result.requesting_project])
         requested = slugs[0] if slugs else None
+    memory = {"history": history}
+    if standalone and standalone != query:
+        memory |= {"query": standalone, "asked": query}
     return {
+        **memory,
         "requested_project": requested,
         "intent": result.intent.value,
         "intent_confidence": result.confidence,
@@ -124,7 +161,9 @@ def understand_query(state: EnterpriseAgentState) -> dict:
             "constraints": result.constraints,
         },
         "clarification_question": result.clarification_question,
-        "trace": [{"node": "understand_query", "source": source, "intent": result.intent.value}],
+        "trace": [{"node": "understand_query", "source": source, "intent": result.intent.value,
+                   **({"earlier_turns": len(history)} if history else {}),
+                   **({"follow_up": True, "understood_as": standalone} if "asked" in memory else {})}],
     }
 
 

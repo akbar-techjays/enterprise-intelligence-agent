@@ -1,0 +1,124 @@
+Question: Show me the retry code in the notification service
+User: engineer@northwind.example · intent TECHNICAL_KNOWLEDGE · model · postgres index
+
+The retry code is in the Customer Notification Platform (notification-service) repo, in src/notifications/retry.py. The sources show only part of it. Here is what they show.
+
+Constants and Redis keys (retry.py lines 1-22) [S4]:
+```python
+MAX_RETRIES = 5          # raised from 3 in v2.1.0 (see CHANGELOG)
+BASE_DELAY_SECONDS = 2.0
+MAX_DELAY_SECONDS = 300.0
+JITTER_RATIO = 0.2
+
+PENDING_KEY = "notifications:pending"   # LIST
+RETRY_KEY = "notifications:retry"       # ZSET, score = next attempt epoch seconds
+DEAD_KEY = "notifications:dead"         # LIST
+```
+
+schedule_retry (retry.py lines 33-42) [S6]:
+```python
+def schedule_retry(r: redis.Redis, job: dict, now: float | None = None) -> bool:
+    """Schedule a retry. Returns False (and dead-letters the job) when exhausted."""
+    now = time.time() if now is None else now
+    attempt = job.get("attempt", 0)
+    if attempt >= MAX_RETRIES:
+        r.rpush(DEAD_KEY, json.dumps(job))
+        return False
+    job = {**job, "attempt": attempt + 1}
+    r.zadd(RETRY_KEY, {json.dumps(job): now + backoff_delay(attempt)})
+    return True
+```
+
+How it fits together:
+- The worker (worker.py) imports PENDING_KEY, promote_due_retries and schedule_retry from retry.py. A transient failure schedules a retry. A permanent failure, or a job that has used up its retries, records failed [S8].
+- The team's system card says the worker polls every 0.5 s. It first moves due retries back to pending, then sends the pending jobs [S2].
+- The delay is 2 s × 2^attempt, capped at 300 s, with ±20% jitter. After 5 retries the job goes to notifications:dead [S2, S3].
+- Only transient errors (HTTP 429, 5xx, timeouts) are retried. 4xx errors fail immediately [S3].
+- A test, test_schedule_retry_increments_attempt, checks that schedule_retry bumps the attempt count and schedules the retry in the future [S12].
+
+Retry limit: the code sets 5, and the architecture doc (v1.4, 2025-09-02) also says 5 [S3, S4]. The code comment says it was raised from 3 in v2.1.0 [S4].
+
+Open questions:
+  - The bodies of backoff_delay and promote_due_retries (the rest of retry.py) are not in the sources.
+  - The worker's send and error-handling code (worker.py lines 62-92) is not shown, only its module header.
+  - ADR-001 says a scheduler loop moves due items every second, while the system card says the worker polls every 0.5 s. The retry code that would settle this is not shown.
+
+Sources:
+[S4] github_repos/notification-service/src/notifications/retry.py § module (lines 1-22) — commit 7aa3bfb5e2
+[S6] github_repos/notification-service/src/notifications/retry.py § schedule_retry (lines 33-42) — commit 7aa3bfb5e2
+[S8] github_repos/notification-service/src/notifications/worker.py § module (lines 1-22) — commit 7aa3bfb5e2
+[S2] github_repos/notification-service/.knowledge/system-card.json § How it works: Sending a message — commit 7aa3bfb5e2
+[S3] project_documents/project_a/architecture.md § Customer Notification Platform — Architecture > 3. Retry Policy (lines 49-55) — v1.4, effective 2025-09-02
+[S12] github_repos/notification-service/tests/test_retry.py § test_schedule_retry_increments_attempt (lines 24-29) — commit 7aa3bfb5e2 
+
+Trace
+  step                            ms  model calls   tokens in/out  model (details on the next line)
+  understand_query            3970.0            1        3751/398  claude/haiku
+                                                                     call: claude/haiku 3751/398 tokens, 3812 ms
+      {"source": "llm", "intent": "TECHNICAL_KNOWLEDGE"}
+  classify_intent                0.0                               
+      {"intent": "TECHNICAL_KNOWLEDGE"}
+  check_permissions             17.9                               
+      {"authorized": ["project-a", "project-b", "project-c"], "denied": [], "unresolved": []}
+  retrieve_projects            218.1                               
+      {"cards": 2, "docs": 15, "features": 11}
+  search_github                 10.6                               
+      {"hits": 8, "extra_docs": 0}
+  verify_evidence                0.0                               
+      {"evidence": 25, "sufficient": true}
+  compose_answer             11645.0            1       8701/1112  claude/sonnet
+                                                                     call: claude/sonnet 8701/1112 tokens, 11644 ms
+      {"source": "llm", "sources": 14, "cited": 6, "answerable": true, "conflicts": 0}
+  format_response                0.0                               
+  remember_turn                  0.1                               
+      {"saved": true}
+  total                        15868            2      12452/1510
+
+====================================================================================================
+
+Question: is it tested?
+Read as a follow-up: Is the retry code in the notification service (src/notifications/retry.py) tested?
+User: engineer@northwind.example · intent TECHNICAL_KNOWLEDGE · model · postgres index
+
+Yes, in part. There is a dedicated test file for the retry module, tests/test_retry.py, in the Customer Notification Platform (notification-service) repository. [S6] It imports DEAD_KEY, MAX_RETRIES, PENDING_KEY, RETRY_KEY, backoff_delay, promote_due_retries and schedule_retry from notifications.retry, and it uses fakeredis. [S6]
+
+- One test is shown: test_schedule_retry_increments_attempt. It checks that schedule_retry returns True, that the queued job's attempt goes from 0 to 1, and that the retry score is later than now. [S14]
+- The imports suggest the file also covers backoff_delay, promote_due_retries, and the dead-letter and MAX_RETRIES behaviour. The excerpts don't show those tests, so I can't confirm they exist. [S6]
+- A separate test in tests/test_email.py checks that HTTP 429, 500 and 503 responses raise TransientSendError. That covers how errors are classified as retryable, not the retry scheduling in retry.py. [S10]
+
+The retry code itself, including schedule_retry's dead-lettering once attempts reach MAX_RETRIES, is shown in the sources. [S4, S8]
+
+Open questions:
+  - Which other tests exist in tests/test_retry.py beyond test_schedule_retry_increments_attempt (e.g. backoff cap and jitter, dead-lettering after 5 retries, promote_due_retries)?
+  - What is the test coverage percentage for retry.py? No coverage report is in the sources.
+  - Is there any test of the worker's end-to-end retry flow (worker.py)?
+
+Sources:
+[S6] github_repos/notification-service/tests/test_retry.py § module (lines 1-9) — commit 7aa3bfb5e2
+[S14] github_repos/notification-service/tests/test_retry.py § test_schedule_retry_increments_attempt (lines 24-29) — commit 7aa3bfb5e2
+[S10] github_repos/notification-service/tests/test_email.py § test_retryable_status_raises_transient (lines 27-32) — commit 7aa3bfb5e2
+[S4] github_repos/notification-service/src/notifications/retry.py § module (lines 1-22) — commit 7aa3bfb5e2
+[S8] github_repos/notification-service/src/notifications/retry.py § schedule_retry (lines 33-42) — commit 7aa3bfb5e2 
+
+Trace
+  step                            ms  model calls   tokens in/out  model (details on the next line)
+  understand_query            4619.2            1        4139/604  claude/haiku
+                                                                     call: claude/haiku 4139/604 tokens, 4619 ms
+      {"source": "llm", "intent": "TECHNICAL_KNOWLEDGE", "earlier_turns": 1, "follow_up": true, "understood_as": "Is the retry code in the notification service (src/notifications/retry.py) tested?"}
+  classify_intent                0.0                               
+      {"intent": "TECHNICAL_KNOWLEDGE"}
+  check_permissions              0.0                               
+      {"authorized": ["project-a", "project-b", "project-c"], "denied": [], "unresolved": []}
+  retrieve_projects             47.9                               
+      {"cards": 2, "docs": 15, "features": 11}
+  search_github                 10.4                               
+      {"hits": 8, "extra_docs": 0}
+  verify_evidence                0.0                               
+      {"evidence": 25, "sufficient": true}
+  compose_answer              6172.7            1        8741/670  claude/sonnet
+                                                                     call: claude/sonnet 8741/670 tokens, 6172 ms
+      {"source": "llm", "sources": 14, "cited": 5, "answerable": true, "conflicts": 0}
+  format_response                0.0                               
+  remember_turn                  0.1                               
+      {"saved": true}
+  total                        10854            2      12880/1274

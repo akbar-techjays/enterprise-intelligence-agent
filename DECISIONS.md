@@ -31,7 +31,7 @@ gateway, and the Week 3 plan swaps models.
 ### Spikes
 
 **Spike 1: LangGraph** (2026-11-30 to 12-01, about one day; it became the product):
-[backend/agent/graph.py](backend/agent/graph.py), 15 nodes.
+[backend/agent/graph.py](backend/agent/graph.py), 15 nodes at the time (18 now).
 - Easy:
   - conditional routing by intent;
   - state merged by reducers (the `trace` list accumulates across nodes);
@@ -110,8 +110,19 @@ choosing its own reads, and `card.py` checks every claim it writes.
   - Per-node timing and token counts needed our own wrapper.
   - The framework adds nothing to the parts that matter most for trust (citation checks, evidence types,
     access filters). Those are ordinary Python and would be the same without it.
-- **Would we choose it again?** Yes, for the pause and resume alone. If the product had no human approval
-  step, the hand-written loop with code-driven routing would have been enough.
+- **Added after the review (2026-12-04):**
+  - **Parallel comparison with `Send`.** The reuse comparison now makes one model call per candidate, run side
+    by side and joined by a reducer. On the E3 question the run went from 50.0 s to 38.1 s with the same
+    verdict, for about 12% more input tokens ([docs/runs/cli-reuse-parallel.txt](docs/runs/cli-reuse-parallel.txt)).
+  - **Conversation memory with the store.** Follow-ups such as "is it tested?" are read with the chat's earlier
+    turns ([docs/runs/cli-follow-up.txt](docs/runs/cli-follow-up.txt)). We first planned one thread per chat, but a
+    reuse turn can sit paused on its thread for days, and a new question on that thread would restart it and lose
+    the review. So each turn keeps its own thread, and the turns are shared through LangGraph's store, scoped to
+    the user and the chat.
+- **Would we choose it again?** Yes. We now use four things we would otherwise build ourselves: pause and
+  resume with a checkpointer, parallel fan-out with `Send`, memory across runs with the store, and node
+  streaming. If the product had no approval step, no follow-ups and one candidate at a time, the hand-written
+  loop with code-driven routing would have been enough.
 
 ## Other decisions
 

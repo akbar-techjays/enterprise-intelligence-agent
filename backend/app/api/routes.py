@@ -12,6 +12,7 @@ from langgraph.types import Command
 from sqlalchemy import text
 
 from agent.graph import build_graph
+from agent.memory import make_store
 from agent.state import AccessScope
 from agent.tools.pg_retriever import PgRetriever
 from app.core.auth import DEV_USERS, current_access
@@ -35,9 +36,9 @@ def get_graph():
     # Postgres retriever when the index is populated (`uv run python -m ingestion`), else the
     # empty retriever so the API still starts. The checkpointer lets a reuse run pause for review.
     if index_ready():
-        return build_graph(PgRetriever(get_engine()), checkpointer=make_checkpointer())
+        return build_graph(PgRetriever(get_engine()), checkpointer=make_checkpointer(), store=make_store())
     log.warning("No indexed knowledge found; run `uv run python -m ingestion`. Using NullRetriever.")
-    return build_graph()
+    return build_graph(store=make_store())
 
 
 def _details(out: dict) -> dict:
@@ -59,6 +60,7 @@ def _details(out: dict) -> dict:
         "open_questions": answer.get("open_questions", []) if kind == "answer" else [],
         "searched": answer.get("searched", []),
         "denied_projects": ents.get("denied_projects", []),
+        "understood_as": out.get("query") if out.get("asked") else None,  # a follow-up, read with the earlier turns
         "unresolved_projects": ents.get("unresolved_projects", []),
     }
 
@@ -80,8 +82,9 @@ def _response(out: dict, latency_ms: int, review: dict | None = None) -> AgentRe
     )
 
 
-def _state(query: str, access: AccessScope, project: str | None) -> dict:
-    return {"query": query, "access": access, "requested_project": project, "trace": []}
+def _state(query: str, access: AccessScope, project: str | None, conversation: str | None = None) -> dict:
+    return {"query": query, "access": access, "requested_project": project, "conversation_id": conversation,
+            "trace": []}
 
 
 def _config(thread_id: str) -> dict:
@@ -104,10 +107,10 @@ def _finish(query: str, access: AccessScope, thread_id: str, out: dict, latency_
     return res
 
 
-def _run(query: str, access: AccessScope, project: str | None) -> AgentResponse:
+def _run(query: str, access: AccessScope, project: str | None, conversation: str | None = None) -> AgentResponse:
     start = time.perf_counter()
     thread_id = uuid.uuid4().hex
-    out = get_graph().invoke(_state(query, access, project), _config(thread_id))
+    out = get_graph().invoke(_state(query, access, project, conversation), _config(thread_id))
     return _finish(query, access, thread_id, out, int((time.perf_counter() - start) * 1000))
 
 
@@ -116,13 +119,13 @@ def _sse(event: str, data: dict | str) -> str:
     return f"event: {event}\ndata: {payload}\n\n"
 
 
-def _stream(query: str, access: AccessScope, project: str | None):
+def _stream(query: str, access: AccessScope, project: str | None, conversation: str | None = None):
     """Server-sent events: one `step` per graph node as it finishes, then `result` (or `error`)."""
     start = time.perf_counter()
     final: dict = {}
     thread_id = uuid.uuid4().hex
     try:
-        for mode, chunk in get_graph().stream(_state(query, access, project), _config(thread_id),
+        for mode, chunk in get_graph().stream(_state(query, access, project, conversation), _config(thread_id),
                                               stream_mode=["updates", "values"]):
             if mode == "updates":
                 for node, update in chunk.items():
@@ -215,12 +218,13 @@ def get_chunk(chunk_id: str, access: AccessScope = Depends(current_access)):
 
 @router.post("/assistant/query", response_model=AgentResponse)
 def assistant_query(body: AssistantQuery, access: AccessScope = Depends(current_access)):
-    return _run(body.query, access, body.project_id)
+    return _run(body.query, access, body.project_id, body.conversation_id)
 
 
 @router.post("/assistant/stream")
 def assistant_stream(body: AssistantQuery, access: AccessScope = Depends(current_access)):
-    return StreamingResponse(_stream(body.query, access, body.project_id), media_type="text/event-stream",
+    return StreamingResponse(_stream(body.query, access, body.project_id, body.conversation_id),
+                             media_type="text/event-stream",
                              headers=SSE_HEADERS)
 
 

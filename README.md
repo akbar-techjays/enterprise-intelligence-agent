@@ -94,12 +94,13 @@ One call cannot search, check, branch and wait.
 flowchart LR
   ui["Next.js UI :3010<br/>live steps, sources, reviews, systems"] -->|"SSE stream"| api["FastAPI :8010<br/>dev auth: access scope"]
   cli["agent.cli<br/>terminal"] --> graph
-  api --> graph["LangGraph graph<br/>15 nodes"]
+  api --> graph["LangGraph graph<br/>18 nodes"]
   graph -->|"3 nodes only"| llm["Claude Haiku / Sonnet<br/>via SubAPI gateway"]
   graph --> ret{{"Retriever"}}
   ret --> pg[("Postgres + pgvector<br/>keyword + vector search, catalog, cards")]
   ret --> mem["LocalRetriever<br/>in-memory BM25 over data/"]
   graph -->|"interrupt()"| ckpt[("Postgres checkpointer<br/>paused reuse reviews")]
+  graph -->|"store"| conv[("Postgres store<br/>earlier turns of each chat")]
   skill["/capture-system skill<br/>Claude Code agent"] -->|"writes"| cards[".knowledge/system-card.json<br/>in each repo"]
   cards -->|"indexed"| pg
 ```
@@ -108,20 +109,33 @@ The graph's steps, in order:
 
 ```mermaid
 flowchart TD
-  start([question]) --> u["understand_query 🤖 Haiku"] --> c[classify_intent] --> p[check_permissions]
+  start([question]) --> u["understand_query 🤖 Haiku<br/>reads earlier turns: follow-ups"] --> c[classify_intent] --> p[check_permissions]
   p -->|policy| rp[retrieve_policies] --> v[verify_evidence]
   p -->|project / code / reuse| rj["retrieve_projects<br/>system cards first"] --> g[search_github]
-  p -->|unclear or no access| ask[ask_clarification] --> e([end])
+  p -->|unclear or no access| ask[ask_clarification] --> mem["remember_turn<br/>saves the turn"] --> e([end])
   g -->|other| v
-  g -->|reuse| m[match_features] --> cmp["compare_implementations 🤖 Sonnet"] --> v
+  g -->|reuse| m[match_features] --> cmp["compare_implementations<br/>one job per candidate"]
+  cmp -->|"Send"| cc1["compare_candidate 🤖 Sonnet<br/>candidate 1"] --> mg[merge_comparisons]
+  cmp -->|"Send"| cc2["compare_candidate 🤖 Sonnet<br/>candidate 2"] --> mg
+  mg --> v
   v -->|not enough proof| ask
   v -->|reuse| rec["generate_recommendation<br/>confidence bands"] --> hr[human_review] --> f[format_response]
   v -->|other| ans["compose_answer 🤖 Sonnet"] --> f
-  f -->|review pending| w["await_review<br/>interrupt(): team lead decides"]
+  f --> mem
+  mem -->|review pending| w["await_review<br/>interrupt(): team lead decides"]
   w -->|approve / reject| f
   w -->|ask for more| cmp
-  f --> e
 ```
+
+### What LangGraph does here
+
+| LangGraph feature | Where | Without it we would write |
+|---|---|---|
+| Conditional edges | Route by question type and by the evidence found | Plain `if`s (easy) |
+| `Send` (map-reduce) | The reuse comparison runs one model call per candidate in parallel; `merge_comparisons` joins them through a reducer | Threads, joining results, per-candidate failure handling |
+| `interrupt()` + checkpointer | A reuse run pauses until the requesting team's lead decides, and survives a restart | A state store, run ids and resume logic |
+| Store | Conversation memory: "is it tested?" is read with the earlier turn. Each turn has its own thread, so a turn waiting for review never blocks the chat | A per-user, per-chat history table and loading code |
+| Streaming | Each node's update goes to the UI as it finishes | Our own event plumbing |
 
 ## Quick start without Docker (2 minutes)
 
@@ -135,6 +149,8 @@ cd backend && uv sync
 uv run python -m agent.cli --no-llm "How many days per week can I work from home?"
 uv run python -m agent.cli --no-llm --user hr.dev@northwind.example "Show me the retry implementation in Project A"
 uv run python -m agent.cli --no-llm "Do we have the notification thing?"
+# Several questions = one conversation; a follow-up is read with the earlier turn
+uv run python -m agent.cli --no-llm "How many days per week can I work from home?" "and is it different for new joiners?"
 
 # The hand-written agent loop (model chooses tools; --no-llm uses a scripted stand-in)
 uv run python -m agent.raw_loop --no-llm "Show me the retry code in Project A"
@@ -143,7 +159,7 @@ uv run python -m agent.raw_loop --no-llm "Show me the retry code in Project A"
 uv run python ../evaluations/e2e_eval.py --local --no-llm
 uv run python ../evaluations/e2e_eval.py --local --no-llm --cases ../evaluations/test_cases/system_cards.json
 
-uv run pytest -q    # 84 pass, 9 skipped (those need Postgres)
+uv run pytest -q    # 90 pass, 9 skipped (those need Postgres)
 ```
 
 **What offline output looks like.** Without a model nothing is paraphrased. The answer quotes the best
@@ -234,24 +250,33 @@ retrieval functions as fixed steps instead; [DECISIONS.md](DECISIONS.md) explain
 
 Every graph step records its wall time, and every model call records its model, tokens and latency. They are
 returned with each answer (API, UI "How I got this", `agent.cli --json`). Example from
-`agent.cli --project project-b "Can the storefront reuse the notification service's email integration…"`:
+`agent.cli --project project-b "Can Project B reuse Project A's email integration for its order notifications?"`
+(full output: [docs/runs/cli-reuse-parallel.txt](docs/runs/cli-reuse-parallel.txt)):
 
 ```
   step                           ms  model calls   tokens in/out
-  understand_query             4888            1        3408/452
+  understand_query             4277            1        3767/484
   check_permissions              68
   retrieve_projects               6                               cards 4, docs 8, features 14
   match_features                  0                               candidates 2
-  compare_implementations     44997            1      26267/6417
+  compare_implementations         2                               plan: 2 parallel jobs
+  compare_candidate           33713            1      20397/4507  Customer Notification Platform
+  compare_candidate           15757            1       9042/1817  HR Platform (ran at the same time)
+  merge_comparisons               0                               2 results, 0 unsupported points dropped
   generate_recommendation         0                               verdict high
   human_review                    0                               status pending
-  total                       49973            2      29675/6869
+  total                       38072            3      33206/6808
 ```
+
+The same question with one comparison call for both candidates took 49,973 ms (compare 44,997 ms;
+[docs/runs/cli-reuse-with-model.txt](docs/runs/cli-reuse-with-model.txt)). Running one call per candidate in
+parallel cut it to 38,072 ms, with the same verdict, for about 12% more input tokens (each call gets the
+requirement sources).
 
 ## Layout
 
 ```
-backend/agent/       graph.py (15-node LangGraph graph, per-step timing), raw_loop.py (hand-written tool loop),
+backend/agent/       graph.py (18-node LangGraph graph, per-step timing), memory.py (conversation memory), raw_loop.py (hand-written tool loop),
                      cli.py (terminal), llm.py (provider-agnostic, per-call usage), nodes/, prompts/, confidence.py
 backend/agent/tools/ retriever.py (protocol), pg_retriever.py (hybrid keyword + vector, RRF), local_retriever.py (in-memory BM25)
 backend/app/         FastAPI app, dev auth, routes (ask, discover, reviews, systems), services/reviews.py

@@ -130,8 +130,13 @@ def test_stream_endpoint_emits_steps_then_result(monkeypatch):
     assert result["details"]["kind"] == "answer" and result["citations"]
 
 
+def _candidate(project):
+    return {"project": project, "feature": "Retry", "sources": [], "capability_evidence": {}, "features": [],
+            "matched_capabilities": ["retry"], "missing_capabilities": []}
+
+
 def test_compare_retries_a_stub_then_falls_back(monkeypatch):
-    """A schema-valid stub ("placeholder", no assessments) is a failed call, never an answer."""
+    """A schema-valid stub (an empty assessment) is a failed call, never an answer: retried once, then labelled."""
     from agent.nodes import analysis
 
     calls = []
@@ -139,13 +144,72 @@ def test_compare_retries_a_stub_then_falls_back(monkeypatch):
     class StubLLM:
         def structured(self, **kw):
             calls.append(1)
-            return analysis.ComparisonResult(requirement_summary="placeholder", assessments=[])
+            empty = analysis.CandidateAssessment(project="project-a", similarities=[], gaps=[], risks=[],
+                                                 compatibility_questions=[], recommendation="investigate",
+                                                 rationale=" ", next_steps=[])
+            return analysis.CandidateComparison(requirement_summary="placeholder", assessment=empty)
 
     monkeypatch.setattr(analysis, "llm_available", lambda: True)
     monkeypatch.setattr(analysis, "get_llm", lambda: StubLLM())
-    cand = {"project": "project-a", "feature": "Retry", "sources": [], "capability_evidence": {}, "features": [],
-            "matched_capabilities": ["retry"], "missing_capabilities": []}
-    out = analysis.compare_implementations({"query": "need retry", "candidates": [cand], "access": {}}, retriever=None)
-    assert len(calls) == 2
-    assert out["trace"][0]["source"] == "rules_fallback"
-    assert "requirement_summary" not in out
+    state = {"query": "need retry", "candidates": [_candidate("project-a")], "access": {}}
+    plan = analysis.compare_implementations(state, retriever=None)
+    assert [j["project"] for j in plan["comparison_jobs"]] == ["project-a"]
+    one = analysis.compare_candidate(plan["comparison_jobs"][0])
+    assert len(calls) == 2 and one["candidate_assessments"][0]["ok"] is False
+    merged = analysis.merge_comparisons({**state, **plan, "candidate_assessments": one["candidate_assessments"]})
+    assert merged["comparison_results"][0]["fallback"] and merged["trace"][0]["source"] == "rules_fallback"
+    assert "requirement_summary" not in merged
+
+
+def test_reuse_comparison_runs_one_parallel_call_per_candidate(monkeypatch):
+    """compare_implementations plans one job per candidate; LangGraph Send runs them side by side and
+    merge_comparisons joins them. Each call sees only its own candidate, and ids it was not given are dropped."""
+    import threading
+    import time
+
+    from agent.nodes import analysis
+
+    seen, threads = [], set()
+
+    class FakeLLM:
+        def structured(self, *, user, schema, **kw):
+            project = user.split('<candidate project="')[1].split('"')[0]
+            seen.append(project)
+            threads.add(threading.get_ident())
+            time.sleep(0.2)  # long enough that a sequential run would show
+            point = analysis.Point(point=f"{project} retries [S1, S99]", source_ids=["S1", "S99"])
+            return schema(requirement_summary="retry with backoff", assessment=analysis.CandidateAssessment(
+                project=project, similarities=[point], gaps=[], risks=[], compatibility_questions=[],
+                recommendation="investigate", rationale="ok [S99]", next_steps=[]))
+
+    monkeypatch.setattr(analysis, "llm_available", lambda: True)
+    monkeypatch.setattr(analysis, "get_llm", lambda: FakeLLM())
+    cands = [_candidate("project-a"), _candidate("project-c")]
+    cands[0]["sources"] = [{"content": "retry code", "citation": {"path": "a/retry.py", "project": "project-a"}}]
+    cands[1]["sources"] = [{"content": "retry code", "citation": {"path": "c/retry.py", "project": "project-c"}}]
+
+    from langgraph.graph import END, START, StateGraph
+
+    from agent.graph import fan_out_comparisons
+    from agent.state import EnterpriseAgentState
+
+    g = StateGraph(EnterpriseAgentState)
+    g.add_node("compare_implementations", analysis.make_compare_implementations(None))
+    g.add_node("compare_candidate", analysis.compare_candidate)
+    g.add_node("merge_comparisons", analysis.merge_comparisons)
+    g.add_node("verify_evidence", lambda s: {})
+    g.add_edge(START, "compare_implementations")
+    g.add_conditional_edges("compare_implementations", fan_out_comparisons, ["compare_candidate", "verify_evidence"])
+    g.add_edge("compare_candidate", "merge_comparisons")
+    g.add_edge("merge_comparisons", "verify_evidence")
+    g.add_edge("verify_evidence", END)
+    start = time.perf_counter()
+    out = g.compile().invoke({"query": "need retry", "candidates": cands, "access": {}, "trace": []})
+    took = time.perf_counter() - start
+
+    assert sorted(seen) == ["project-a", "project-c"]
+    assert len(threads) == 2 and took < 0.35  # side by side, not one after the other
+    assert [r["project"] for r in out["comparison_results"]] == ["project-a", "project-c"]
+    first = out["comparison_results"][0]
+    assert first["similarities"][0]["source_ids"] == ["S1"] and "S99" not in first["similarities"][0]["point"]
+    assert out["requirement_summary"] == "retry with backoff"

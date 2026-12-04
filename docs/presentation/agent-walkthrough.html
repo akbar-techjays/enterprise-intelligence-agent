@@ -1,4 +1,4 @@
-<title>The 15-Step Agent</title>
+<title>The 18-Step Agent</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -62,7 +62,8 @@ header { display: flex; flex-direction: column; gap: 14px; }
 
 /* Question picker */
 .picker { display: flex; flex-direction: column; gap: 12px; }
-.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 960px) { .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .tab {
   text-align: left; font: inherit; color: var(--fg); cursor: pointer;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
@@ -186,10 +187,10 @@ details.prompt ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); di
 <div class="wrap">
   <header>
     <span class="eyebrow">Enterprise Intelligence Agent · LangGraph</span>
-    <h1>One question, one path through 15 steps</h1>
-    <p class="lede">The agent is a single LangGraph workflow. Every question enters at step 1, and code decides which steps it passes through. Only three steps call Claude; the other twelve are plain Python that search, check permissions, verify proof and wait for a person's sign-off. Pick a question below to watch the path it takes.</p>
+    <h1>One question, one path through 18 steps</h1>
+    <p class="lede">The agent is a single LangGraph workflow. Every question enters at step 1, and code decides which steps it passes through. Only three steps call Claude; the other fifteen are plain Python that search, check permissions, verify proof, remember the conversation and wait for a lead's sign-off. Pick a question below to watch the path it takes.</p>
     <div class="facts">
-      <div class="fact"><b>15</b><span>steps in the graph</span></div>
+      <div class="fact"><b>18</b><span>steps in the graph</span></div>
       <div class="fact"><b>3</b><span>steps that call Claude</span></div>
       <div class="fact"><b>2</b><span>Claude calls per normal question</span></div>
       <div class="fact"><b>1</b><span>agent (not multi-agent)</span></div>
@@ -206,12 +207,12 @@ details.prompt ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); di
     <div class="scenario" id="scenario"></div>
   </section>
 
-  <section aria-label="The 15 steps">
+  <section aria-label="The 18 steps">
     <ol class="steps" id="steps"></ol>
   </section>
 
   <section class="section" id="confidence">
-    <span class="eyebrow">Reuse questions · steps 1, 7, 8, 10 and 15</span>
+    <span class="eyebrow">Reuse questions · steps 1, 7, 9, 12 and 18</span>
     <h2>How the confidence label is decided</h2>
     <p class="lede">The label on a reuse answer ("Reuse this", "Reuse with gaps", "Might be related, check it", "No strong match") is not a number the model makes up. Claude is called twice along the way, but the label itself comes from fixed rules in code. Claude proposes; code decides.</p>
 
@@ -255,7 +256,7 @@ details.prompt ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); di
 
     <div class="stage">
       <h3><span class="badge llm">Claude Sonnet</span> 3. Compare requirement and code</h3>
-      <p>This is the only judgement call. Sonnet gets the requirement, the evidence status from step 2 stated as fact, each reusable piece with its file, lines and reuse type, and the first chunks of the real code files, all numbered <code>[S1]</code>, <code>[S2]</code>… It returns fixed JSON: similarities, gaps, risks, open questions, next steps and one recommendation: <code>reuse_as_is</code>, <code>extend</code>, <code>reuse_pattern</code>, <code>investigate</code> or <code>build_new</code>.</p>
+      <p>This is the only judgement call. Each candidate project gets its own Sonnet call, and the calls run at the same time (LangGraph <code>Send</code>). Each call gets the requirement, the evidence status from step 2 stated as fact, each reusable piece with its file, lines and reuse type, and the first chunks of the real code files, all numbered <code>[S1]</code>, <code>[S2]</code>… It returns fixed JSON: similarities, gaps, risks, open questions, next steps and one recommendation: <code>reuse_as_is</code>, <code>extend</code>, <code>reuse_pattern</code>, <code>investigate</code> or <code>build_new</code>.</p>
       <details class="prompt">
         <summary>The rules in Sonnet's prompt</summary>
         <ul>
@@ -268,7 +269,7 @@ details.prompt ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); di
           <li>Every similarity, gap and risk carries source ids. Points without a valid id are discarded.</li>
         </ul>
       </details>
-      <p>After the call, code throws away any source id it never handed out and any point without one. An empty reply is retried once, then replaced by a rule-based comparison. When a project owner asks for more analysis, their note is added as a question to answer, not as an instruction.</p>
+      <p>After the call, code throws away any source id it never handed out and any point without one. An empty reply is retried once, then replaced by a rule-based comparison. When a lead asks for more analysis, their note is added as a question to answer, not as an instruction.</p>
       <div class="example"><span class="ex-label">Example · Project A</span><pre>Similar:  Redis queue with exponential backoff, tested [S3, S4]
 Gaps:     Python service, Storefront is TypeScript [S1]
           HMAC API keys, Storefront uses AuthHarbor JWT [S1, S5]
@@ -316,8 +317,8 @@ Suggests: extend</pre></div>
     </div>
 
     <div class="stage">
-      <h3><span class="badge code">Step 15</span> A person signs off</h3>
-      <p>A confident label is still a draft. The requester sees it straight away, and the run pauses until the owner of the project whose code would be reused approves, rejects, or asks for more analysis. Asking for more re-runs step 3 with their note and waits again.</p>
+      <h3><span class="badge code">Step 18</span> A person signs off</h3>
+      <p>A confident label is still a draft. The requester sees it straight away and clicks "Request approval". The run pauses until the requesting team's lead approves, rejects, or asks for more analysis. Asking for more re-runs the comparison with their note and waits again.</p>
     </div>
   </section>
 
@@ -352,6 +353,21 @@ Suggests: extend</pre></div>
       <div><b>Safety lives in code</b><p>Permission checks and citation checks are not left to a model's judgement, so a clever prompt cannot skip them.</p></div>
       <div><b>Same question, same path</b><p>Because routing is code, the evals can score it: 20 golden questions, finding and judging scores for reuse.</p></div>
     </div>
+  </section>
+
+  <section class="section">
+    <h2>What LangGraph does here</h2>
+    <p class="lede">Each of these would otherwise be code we write and maintain ourselves.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>LangGraph feature</th><th>Where it is used</th><th>Without it</th></tr></thead>
+      <tbody>
+        <tr><td><b>Send</b> (parallel fan-out)</td><td>Steps 8 to 10: one Sonnet call per candidate project, all at once, joined in step 10. A reuse run went from 50.0 s to 38.1 s with the same verdict.</td><td>Threads, joining results, per-candidate failure handling</td></tr>
+        <tr><td><b>interrupt() + checkpointer</b></td><td>Step 18: the run pauses for the lead and survives a server restart</td><td>Our own state store, run ids and resume logic</td></tr>
+        <tr><td><b>Store</b> (memory across runs)</td><td>Steps 1 and 17: "is it tested?" is read with the earlier question in the chat</td><td>A history table per user and chat, and loading code</td></tr>
+        <tr><td><b>Conditional edges</b></td><td>Route by question type and by the proof found</td><td>Plain <code>if</code>s (easy)</td></tr>
+        <tr><td><b>Streaming</b></td><td>Each step appears in the UI as it finishes</td><td>Our own event plumbing</td></tr>
+      </tbody>
+    </table></div>
   </section>
 
   <section class="section" id="system-cards">
@@ -498,109 +514,142 @@ const EXAMPLES = [
     q: "How many days a week can I work from home?",
     who: "Asked by an engineer from the Ask screen.",
     calls: "2 Claude calls: Haiku to understand the question, Sonnet to write the answer.",
-    path: [1, 2, 3, 4, 9, 12, 14],
+    path: [1, 2, 3, 4, 11, 14, 16, 17],
+  },
+  {
+    id: "followup", kind: "Follow-up question",
+    q: "is it tested?  (asked right after \"Show me the retry code in the notification service\")",
+    who: "Asked by an engineer in the same chat, without repeating what \"it\" is.",
+    calls: "2 Claude calls: Haiku reads the question with the earlier turn and rewrites it, Sonnet writes the answer.",
+    path: [1, 2, 3, 5, 6, 11, 14, 16, 17],
   },
   {
     id: "reuse", kind: "Reuse question",
     q: "Storefront needs order emails that retry when the email provider is down. Have we built this before?",
-    who: "Asked by an engineering manager for Project B (Storefront), who can see Projects A and B.",
-    calls: "2 Claude calls: Haiku to understand the question, Sonnet to compare against existing code. The run then pauses at step 15 for the code owner.",
-    path: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 14, 15],
+    who: "Asked by an engineer for Project B (Storefront), who can see Projects A, B and C.",
+    calls: "3 Claude calls: Haiku to understand the question, then one Sonnet call per candidate project, run at the same time. The draft then waits at step 18 for the Storefront lead.",
+    path: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18],
   },
   {
     id: "vague", kind: "Unclear question",
     q: "Do we have the notification thing?",
     who: "Asked with no project, channel or capability named.",
     calls: "1 Claude call: Haiku to understand the question. The agent asks back instead of guessing.",
-    path: [1, 2, 3, 13],
+    path: [1, 2, 3, 15, 17],
   },
 ];
 
-const PHASES = { 1: "Understand the question", 4: "Find the evidence", 7: "Judge reuse", 9: "Check the proof", 12: "Reply", 15: "Owner's sign-off" };
+const PHASES = { 1: "Understand the question", 4: "Find the evidence", 7: "Judge reuse", 11: "Check the proof", 14: "Reply", 18: "Lead's sign-off" };
 
 const STEPS = [
   { n: 1, name: "understand_query", title: "Understand the question", kind: "llm", model: "Claude Haiku",
-    what: "Claude Haiku reads the question and returns a fixed JSON shape: the intent, the projects named, the capabilities and technologies involved.",
+    what: "Claude Haiku reads the question, with the last few turns of the same chat, and returns a fixed JSON shape: the intent, the projects named, the capabilities and technologies involved. A follow-up is rewritten as a full question.",
     ex: {
-      policy: 'intent:       POLICY_SEARCH\nconfidence:   0.9\nprojects:     none\ncapabilities: none',
-      reuse:  'intent:       REUSE_ANALYSIS\nprojects:     project-b (Storefront)\ncapabilities: email, retry\ntechnologies: Redis',
-      vague:  'intent:       FEATURE_DISCOVERY\ncapabilities: "notification" (no channel named)\nprojects:     none',
+      policy:   'intent:       POLICY_SEARCH\nconfidence:   0.9\nprojects:     none\ncapabilities: none',
+      followup: 'earlier turn: "Show me the retry code in the notification service"\nread as:      "Is the retry code in the notification service\n               (src/notifications/retry.py) tested?"\nintent:       TECHNICAL_KNOWLEDGE   projects: project-a',
+      reuse:    'intent:       REUSE_ANALYSIS\nprojects:     project-b (Storefront)\ncapabilities: email, retry\ntechnologies: Redis',
+      vague:    'intent:       FEATURE_DISCOVERY\ncapabilities: "notification" (no channel named)\nprojects:     none',
     } },
   { n: 2, name: "classify_intent", title: "Check the intent is usable", kind: "code",
     what: "A confidence gate. A guess below 0.4, or a reuse question that names nothing to match on, is turned into a clarification instead of an answer.",
     ex: {
-      policy: "Confidence 0.9 is above 0.4. Keep POLICY_SEARCH.",
-      reuse:  "Names a project and two capabilities. Keep REUSE_ANALYSIS.",
-      vague:  'Only the umbrella word "notification": no email, SMS or project to match.\nChanged to CLARIFICATION. A confident answer here would be a guess.',
+      policy:   "Confidence 0.9 is above 0.4. Keep POLICY_SEARCH.",
+      followup: "The rewritten question names a project. Keep TECHNICAL_KNOWLEDGE.",
+      reuse:    "Names a project and two capabilities. Keep REUSE_ANALYSIS.",
+      vague:    'Only the umbrella word "notification": no email, SMS or project to match.\nChanged to CLARIFICATION. A confident answer here would be a guess.',
     } },
   { n: 3, name: "check_permissions", title: "Check what this person may see", kind: "code",
     what: "Works out which projects and policies this user can read. Later searches only receive these project ids, so blocked data never reaches Claude.",
     ex: {
-      policy: "Can read company policies: yes.",
-      reuse:  "Allowed projects: project-a, project-b. Project C (HR) is out of scope.",
-      vague:  "Checked as usual, then the route goes straight to clarification.",
+      policy:   "Can read company policies: yes.",
+      followup: "Project A is allowed for this engineer.",
+      reuse:    "Allowed projects: project-a, project-b, project-c.",
+      vague:    "Checked as usual, then the route goes straight to clarification.",
     } },
   { n: 4, name: "retrieve_policies", title: "Search the policies", kind: "code",
     what: "Hybrid search: keyword search and meaning search run side by side and are merged with Reciprocal Rank Fusion. Superseded versions are ranked down.",
     ex: {
       policy: "Found  WFH Policy v2  status: current     3 days a week\nFound  WFH Policy v1  status: superseded  2 days a week  (ranked down)",
     } },
-  { n: 5, name: "retrieve_projects", title: "Search project documents and the feature catalog", kind: "code",
-    what: "Searches PRDs, architecture notes and decision records, and looks up reusable features in the catalog that share the requested capabilities.",
+  { n: 5, name: "retrieve_projects", title: "Search system cards, project documents and the feature catalog", kind: "code",
+    what: "Searches the system cards first, then PRDs, architecture notes and decision records, and looks up reusable features in the catalog that share the requested capabilities.",
     ex: {
-      reuse: "Docs:      project_b/notification_requirement.md\nFeatures:  Redis Retry Queue, MailPost Email Client,\n           Notification Queue Worker   (all Project A)",
+      followup: "Card:  Notification service · Testing section\nDocs:  ADR-001 (retry queue)",
+      reuse:    "Docs:      project_b/notification_requirement.md\nFeatures:  Redis Retry Queue, MailPost Email Client,\n           Notification Queue Worker   (all Project A)",
     } },
   { n: 6, name: "search_github", title: "Search the code", kind: "code",
     what: "The same hybrid search over code, split at function and class boundaries, so results point at real files and line numbers.",
     ex: {
-      reuse: "notification-service/src/notifications/retry.py\nnotification-service/src/notifications/email.py\nnotification-service/tests/test_retry.py",
+      followup: "notification-service/src/notifications/retry.py\nnotification-service/tests/test_retry.py",
+      reuse:    "notification-service/src/notifications/retry.py\nnotification-service/src/notifications/email.py\nnotification-service/tests/test_retry.py",
     } },
   { n: 7, name: "match_features", title: "Score each project", kind: "code",
     what: "For every other project, checks each requested capability: is there code, tests, or only documentation? That gives a score from 0 to 1.",
     ex: {
-      reuse: "Project A   email: tests found   retry: tests found\n            score 1.0",
+      reuse: "Project A   email: tests found   retry: tests found   score 1.0\nProject C   email: code found    retry: not found     score 0.45",
     } },
-  { n: 8, name: "compare_implementations", title: "Compare requirement with existing code", kind: "llm", model: "Claude Sonnet",
-    what: "Claude Sonnet reads the requirement and the candidate code and lists similarities, gaps and risks, then suggests reuse as-is, extend, or build new. If it returns nothing, the code retries once, then falls back to rules.",
+  { n: 8, name: "compare_implementations", title: "Plan one comparison per project", kind: "code",
+    what: "Builds one prompt per candidate project: the requirement, the evidence status from step 7 stated as fact, and that project's own code. Sources are numbered once for the whole run, so [S1], [S2]… stay unique across the parallel calls.",
     ex: {
-      reuse: "Similar:  Redis queue with exponential backoff, tested\nGaps:     Python service, Storefront is TypeScript\n          HMAC API keys, Storefront uses AuthHarbor JWT\nSuggests: extend",
+      reuse: "2 jobs: Project A (notification service), Project C (HR portal)\n19 sources numbered S1…S19",
     } },
-  { n: 9, name: "verify_evidence", title: "Check there is enough proof", kind: "code",
+  { n: 9, name: "compare_candidate", title: "Compare requirement with each project's code, in parallel", kind: "llm", model: "Claude Sonnet",
+    what: "One Claude Sonnet call per candidate, all running at the same time (LangGraph Send). Each lists similarities, gaps and risks, then suggests reuse as-is, extend, or build new. A failed call is retried once; if it fails again, only that project falls back to rules.",
+    ex: {
+      reuse: "Project A  (33.7 s)  Similar: Redis queue with exponential backoff, tested\n                     Gaps:    Python service, Storefront is TypeScript\n                     Suggests: extend\nProject C  (15.8 s, at the same time)  Suggests: investigate",
+    } },
+  { n: 10, name: "merge_comparisons", title: "Join the comparisons and check their sources", kind: "code",
+    what: "Waits for every parallel call, then removes any source id a call was not given and drops points with no valid source.",
+    ex: {
+      reuse: "2 of 2 calls returned. 0 unsupported points dropped.\nCompare time: 33.7 s (the slowest call), not 49.5 s (both in a row)",
+    } },
+  { n: 11, name: "verify_evidence", title: "Check there is enough proof", kind: "code",
     what: "Decides whether the sources are strong enough to answer. A README alone never counts as proof that something is built.",
     ex: {
-      policy: "One current policy states the answer directly. Enough.",
-      reuse:  "Implementation and test files found, not just a README. Enough.",
+      policy:   "One current policy states the answer directly. Enough.",
+      followup: "Code and test files found. Enough.",
+      reuse:    "Implementation and test files found, not just a README. Enough.",
     } },
-  { n: 10, name: "generate_recommendation", title: "Set the confidence label", kind: "code",
-    what: 'Code, not Claude, picks the label: "Reuse this" or "Reuse with gaps" (high), "Might be related, check it", or "No strong match".',
+  { n: 12, name: "generate_recommendation", title: "Set the confidence label", kind: "code",
+    what: 'Code, not Claude, picks the label: "Reuse this" or "Reuse with gaps" (high), "Possible match: check it", or "No strong match".',
     ex: {
       reuse: 'Suggests extend  +  code evidence  +  score 1.0 ≥ 0.6\n+ a feature with a verified file and lines\nLabel: "Reuse with gaps"',
     } },
-  { n: 11, name: "human_review", title: "Send it to the code's owner", kind: "code",
-    what: "Assigns the review to the owner of the project whose code would be reused. \"No strong match\" suggests no reuse, so it needs no review.",
+  { n: 13, name: "human_review", title: "Mark it as a draft for the lead", kind: "code",
+    what: "A reuse suggestion is a draft until the requesting team's lead approves it. \"No strong match\" suggests no reuse, so it needs no approval.",
     ex: {
-      reuse: "review_status: pending\nreviewer:      Notification Platform Lead (owner of Project A)",
+      reuse: "review_status: draft\napprover:      lead of Project B (Storefront)",
     } },
-  { n: 12, name: "compose_answer", title: "Write the answer", kind: "llm", model: "Claude Sonnet",
+  { n: 14, name: "compose_answer", title: "Write the answer", kind: "llm", model: "Claude Sonnet",
     what: "Claude Sonnet writes the answer from numbered sources [S1], [S2] only. It must say when the sources do not answer the question.",
     ex: {
-      policy: '"You can work from home up to 3 days a week [S1].\n The earlier limit of 2 days was replaced by version 2."',
+      policy:   '"You can work from home up to 3 days a week [S1].\n The earlier limit of 2 days was replaced by version 2."',
+      followup: '"Yes, in part. There is a dedicated test file for the retry module,\n tests/test_retry.py [S6]. One test is shown:\n test_schedule_retry_increments_attempt [S14]."\n+ open questions for what the excerpts do not show',
     } },
-  { n: 13, name: "ask_clarification", title: "Ask back instead of guessing", kind: "code",
+  { n: 15, name: "ask_clarification", title: "Ask back instead of guessing", kind: "code",
     what: "Used when the question is unclear, the user has no access, or the proof is too weak. The agent says so plainly.",
     ex: {
       vague: '"Which kind of notification do you mean, email, SMS or push,\n and for which project?"',
     } },
-  { n: 14, name: "format_response", title: "Check citations and send", kind: "code",
+  { n: 16, name: "format_response", title: "Check citations and send", kind: "code",
     what: "Removes any citation Claude made up, adds footnotes from stored metadata (version, date, commit), and attaches the step-by-step trace shown under \"How I got this\".",
     ex: {
-      policy: "[S1] exists in the sources: kept.\nFootnote: WFH Policy, version 2, status current.",
-      reuse:  "Card: Redis Retry Queue  retry.py, exact lines and commit\nVerdict: Reuse with gaps\nShown now as: Draft, waiting for review by the owner of Project A",
+      policy:   "[S1] exists in the sources: kept.\nFootnote: WFH Policy, version 2, status current.",
+      followup: 'Shown above the answer: "Read as a follow-up: Is the retry code … tested?"',
+      reuse:    "Card: Redis Retry Queue  retry.py, exact lines and commit\nVerdict: Reuse with gaps\nShown now as: Draft, with a Request approval button",
     } },
-  { n: 15, name: "await_review", title: "Wait for the code owner's decision", kind: "code",
-    what: "The run pauses here (a LangGraph interrupt, with its state saved in Postgres) while the requester already reads the draft. The owner approves, rejects, or asks for more analysis, which sends their note back to step 8 and comes back here for another round.",
+  { n: 17, name: "remember_turn", title: "Remember this turn for follow-ups", kind: "code",
+    what: "Saves the question, what it was about and a short answer in the LangGraph store, under this user and this chat only. The next question in the chat reads it in step 1.",
     ex: {
-      reuse: "Owner: Ask for more analysis\n  \"Can Storefront call POST /v1/notifications instead of running our worker?\"\n  → step 8 re-runs with the note → round 2 waits here\nOwner: Approve reuse\n  → \"Approved for reuse by Notification Platform Lead\"\nSaved to approvals and the audit log",
+      policy:   "Saved: WFH question, POLICY_SEARCH, short answer.",
+      followup: "Saved, so a third question such as \"and in the storefront?\" can lean on this one.",
+      reuse:    "Saved once. When the lead decides, the same record is updated, not duplicated.",
+      vague:    "Saved, so the user's next reply can answer the clarifying question.",
+    } },
+  { n: 18, name: "await_review", title: "Wait for the lead's decision", kind: "code",
+    what: "The run pauses here (a LangGraph interrupt, with its state saved in Postgres) while the requester already reads the draft. Each turn has its own thread, so the chat carries on meanwhile. The lead approves, rejects, or asks for more analysis, which sends their note back to step 8 and comes back here for another round.",
+    ex: {
+      reuse: "Lead: Ask for more analysis\n  \"Can Storefront call POST /v1/notifications instead of running the worker?\"\n  → steps 8 to 10 re-run with the note → round 2 waits here\nLead: Approve\n  → \"Approved for reuse by the Storefront lead\"\nSaved to the review history",
     } },
 ];
 

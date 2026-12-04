@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { StepEvent } from "@/lib/types";
+import { shortProject } from "./UserContext";
 
 export const STEP_LABEL: Record<string, string> = {
   understand_query: "Understood the question",
@@ -12,12 +13,15 @@ export const STEP_LABEL: Record<string, string> = {
   retrieve_projects: "Searched project documents",
   search_github: "Searched code repositories",
   match_features: "Matched features across projects",
-  compare_implementations: "Read the code and compared implementations",
+  compare_implementations: "Planned one comparison per candidate project",
+  compare_candidate: "Compared one candidate's code (in parallel)",
+  merge_comparisons: "Joined the comparisons and checked their sources",
+  remember_turn: "Saved this turn for follow-up questions",
   verify_evidence: "Checked the evidence behind each source",
   compose_answer: "Wrote the answer with citations",
   generate_recommendation: "Built the recommendation",
-  human_review: "Sent to the source project's owner for review",
-  await_review: "Owner's review decision received",
+  human_review: "Marked as a draft for your lead to approve",
+  await_review: "Lead's decision received",
   ask_clarification: "Prepared a reply",
   format_response: "Prepared the final answer",
 };
@@ -29,8 +33,10 @@ const NEXT_HINT: Record<string, string> = {
   retrieve_policies: "Checking the evidence",
   retrieve_projects: "Searching code repositories",
   search_github: "Matching and checking evidence",
-  match_features: "Reading code and comparing — the slowest step, about 20–30s",
-  compare_implementations: "Checking the evidence",
+  match_features: "Planning the comparisons",
+  compare_implementations: "Reading code and comparing each candidate in parallel",
+  compare_candidate: "Waiting for the other comparisons",
+  merge_comparisons: "Checking the evidence",
   verify_evidence: "Writing the answer",
   generate_recommendation: "Finishing up",
   human_review: "Finishing up",
@@ -45,6 +51,12 @@ function detail(s: StepEvent): string | null {
       return `${i.cards ? `${i.cards} system card sections, ` : ""}${i.docs} passages, ${i.features} catalog features`;
     case "search_github":
       return `${i.hits} code passages`;
+    case "compare_candidate":
+      return i.project ? shortProject(String(i.project)) : null;
+    case "merge_comparisons":
+      return `${i.parallel_calls} parallel call${i.parallel_calls === 1 ? "" : "s"}`;
+    case "understand_query":
+      return i.follow_up ? "follow-up to the earlier question" : null;
     case "match_features":
       return `${i.candidates} candidate project${i.candidates === 1 ? "" : "s"}`;
     case "check_permissions":

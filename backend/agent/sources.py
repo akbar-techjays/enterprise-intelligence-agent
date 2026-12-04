@@ -70,16 +70,25 @@ class SourcePack:
         return {**self._by_id[sid]["citation"], "source_id": sid}
 
     def valid(self, ids: list[str]) -> list[str]:
-        return [i for i in dict.fromkeys(ids) if i in self._by_id]
+        return valid_ids(ids, self._by_id)
 
     def clean_text(self, text: str) -> str:
-        """Remove ids the model invented from [S..] markers; drop markers left empty."""
+        return clean_ids(text, self._by_id)
 
-        def fix(m: re.Match) -> str:
-            ids = self.valid([s.strip() for s in m.group(1).split(",")])
-            return f"[{', '.join(ids)}]" if ids else ""
 
-        return MARKER.sub(fix, text)
+def valid_ids(ids: list[str], allowed) -> list[str]:
+    """The ids that were handed out, in order, without repeats."""
+    return [i for i in dict.fromkeys(ids) if i in allowed]
+
+
+def clean_ids(text: str, allowed) -> str:
+    """Remove ids the model invented from [S..] markers; drop markers left empty."""
+
+    def fix(m: re.Match) -> str:
+        ids = valid_ids([s.strip() for s in m.group(1).split(",")], allowed)
+        return f"[{', '.join(ids)}]" if ids else ""
+
+    return MARKER.sub(fix, text)
 
 
 def cited_in(text: str) -> list[str]:

@@ -37,9 +37,14 @@ class AccessScope(TypedDict):
 
 class EnterpriseAgentState(TypedDict, total=False):
     # --- set by the API layer (trusted) ---
-    query: str
+    query: str  # the question as asked; understand_query rewrites a follow-up into a standalone question
     access: AccessScope
     requested_project: str | None
+    conversation_id: str | None  # chat id: earlier turns are read from the LangGraph store under this id
+
+    # --- conversation memory ---
+    asked: str  # the user's own words, when `query` was rewritten from a follow-up
+    history: list[dict]  # earlier turns of this conversation (question, intent, projects, short answer)
 
     # --- understanding ---
     intent: str
@@ -54,6 +59,9 @@ class EnterpriseAgentState(TypedDict, total=False):
 
     # --- analysis ---
     candidates: list[dict]
+    comparison_jobs: list[dict]  # one per candidate; sent to compare_candidate in parallel (Send)
+    compare_round: int  # increases when a reviewer asks for more analysis
+    candidate_assessments: Annotated[list[dict], operator.add]  # parallel results meet here, tagged by round
     comparison_results: list[dict]
     evidence: list[dict]
     evidence_sufficient: bool

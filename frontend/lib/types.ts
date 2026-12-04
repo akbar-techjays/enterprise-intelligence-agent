@@ -78,6 +78,7 @@ export type AnswerDetails = {
   searched: string[];
   denied_projects: string[];
   unresolved_projects: string[];
+  understood_as?: string | null; // a follow-up question, rewritten with the earlier turns of the chat
 };
 
 export type AgentResponse = {

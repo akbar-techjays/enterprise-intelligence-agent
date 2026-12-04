@@ -19,10 +19,10 @@ from pydantic import BaseModel
 
 from agent.capabilities import normalize_capabilities, tag_words
 from agent.confidence import BAND_ORDER, band_for, verdict
-from agent.llm import LLMRefusal, get_llm, llm_available
+from agent.llm import get_llm, llm_available
 from agent.projects import display_name
 from agent.prompts import COMPARE_SYSTEM, REVIEW_NOTE
-from agent.sources import SourcePack, hit_key
+from agent.sources import SourcePack, clean_ids, hit_key, valid_ids
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
 
 REVIEW_DECISIONS = ("approved", "rejected", "needs_more_analysis")
@@ -140,9 +140,11 @@ class CandidateAssessment(BaseModel):
     next_steps: list[str]
 
 
-class ComparisonResult(BaseModel):
+class CandidateComparison(BaseModel):
+    """One candidate per call: the comparisons run in parallel, one model call each."""
+
     requirement_summary: str
-    assessments: list[CandidateAssessment]
+    assessment: CandidateAssessment
 
 
 FALLBACK_RATIONALE = {
@@ -200,6 +202,11 @@ def _evidence_reads(candidate: dict, state: EnterpriseAgentState, retriever) -> 
 
 
 def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict:
+    """Plan the comparison: one job per top candidate, run in parallel by `compare_candidate` (LangGraph Send).
+
+    Code builds every prompt here, numbering all sources in one pack so ids stay unique across the parallel
+    calls (S1... for the requirement, then each candidate's own). Without a model the rule-based comparison
+    is returned directly and no job is planned."""
     candidates = state.get("candidates", [])
     if candidates and not llm_available() and retriever is not None:
         # No model to read code: give each candidate its own best-matching project documents as evidence.
@@ -209,92 +216,110 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
                              if hit_key(h) not in seen]
     if not candidates or not llm_available():
         return {"comparison_results": _deterministic_comparison(candidates), "candidates": candidates,
+                "comparison_jobs": [],
                 "trace": [{"node": "compare_implementations", "source": "rules", "results": len(candidates)}]}
 
     pack = SourcePack()
     req_ids = pack.add_all(_requirement_hits(state), limit=5)
-    blocks = []
-    top = candidates[:MAX_CANDIDATES_FOR_LLM]
-    for c in top:
+    note = (state.get("human_feedback") or "").strip()
+    head = (f"<requirement>\n{state['query']}\n</requirement>\n"
+            + (REVIEW_NOTE.format(note=note.replace("</reviewer_note>", "")) if note else "")
+            + f"Requirement source ids: {', '.join(req_ids) or 'none (use the requirement text only)'}\n\n")
+    round_ = state.get("compare_round", 0) + 1
+    jobs = []
+    for c in candidates[:MAX_CANDIDATES_FOR_LLM]:
         reads = _evidence_reads(c, state, retriever)
         ids = pack.add_all(reads, limit=5) + pack.add_all([s for s in c["sources"] if s.get("content")], limit=5)
+        ids = list(dict.fromkeys(ids))
         facts = {cap: e["status"] for cap, e in c["capability_evidence"].items()}
         records = [{k: r.get(k) for k in ("name", "unit", "reuse_type", "usage", "dependencies")} | {
                     "location": f'{r["location"]["path"]}:{r["location"]["lines"]}' if r["location"] else None}
                    for r in c.get("features", [])]
-        blocks.append(
-            f'<candidate project="{c["project"]}" name="{display_name(c["project"])}" features="{c["feature"]}" source_ids="{",".join(ids)}">\n'
-            f"capability_evidence: {json.dumps(facts)}\n"
-            f"feature_records: {json.dumps(records)}\n</candidate>"
-        )
-    note = (state.get("human_feedback") or "").strip()
-    prompt = (
-        f"<requirement>\n{state['query']}\n</requirement>\n"
-        + (REVIEW_NOTE.format(note=note.replace("</reviewer_note>", "")) if note else "")
-        + f"Requirement source ids: {', '.join(req_ids) or 'none (use the requirement text only)'}\n\n"
-        + "\n".join(blocks)
-        + f"\n\n<sources>\n{pack.render()}\n</sources>"
-    )
-    try:
-        # The gateway occasionally returns a schema-valid stub (no assessments, "placeholder" summary).
-        # That is a failed call, not an answer: retry once, then fall back to the rules.
-        for _attempt in range(2):
-            result = get_llm().structured(system=COMPARE_SYSTEM, user=prompt, schema=ComparisonResult)
-            if result.assessments:
-                break
-            log.warning("compare_implementations: LLM returned no assessments (attempt %d)", _attempt + 1)
-        else:
-            raise LLMRefusal("compare returned no assessments twice")
-    except Exception as exc:  # model/gateway failure must not lose the deterministic answer
-        log.warning("compare_implementations LLM failed: %s", exc)
-        return {"comparison_results": _deterministic_comparison(candidates, "failed"),
-                "errors": [f"compare_implementations: {type(exc).__name__}: {exc}"[:300]],
-                "trace": [{"node": "compare_implementations", "source": "rules_fallback"}]}
+        block = (f'<candidate project="{c["project"]}" name="{display_name(c["project"])}" features="{c["feature"]}" '
+                 f'source_ids="{",".join(ids)}">\n'
+                 f"capability_evidence: {json.dumps(facts)}\n"
+                 f"feature_records: {json.dumps(records)}\n</candidate>")
+        allowed = list(dict.fromkeys(req_ids + ids))
+        jobs.append({"round": round_, "project": c["project"], "allowed_ids": allowed,
+                     "prompt": head + block + f"\n\n<sources>\n{pack.render(allowed)}\n</sources>"})
+    return {
+        "comparison_jobs": jobs, "compare_round": round_,
+        "source_index": {sid: pack.citation(sid) for sid in [f"S{i}" for i in range(1, len(pack) + 1)]},
+        "trace": [{"node": "compare_implementations", "source": "plan", "parallel_jobs": len(jobs),
+                   "sources": len(pack), "round": round_}],
+    }
 
-    by_project = {c["project"]: c for c in top}
-    # The model sees each candidate's id and name; accept either back (it sometimes answers with the name).
-    by_name = {display_name(c["project"]).lower(): c["project"] for c in top}
-    for a in result.assessments:
-        a.project = by_name.get(a.project.strip().lower(), a.project.strip())
-    results, dropped = [], 0
-    for a in result.assessments:
-        if a.project not in by_project:
-            dropped += 1
+
+def compare_candidate(job: dict) -> dict:
+    """One model call for one candidate. Runs in parallel with the other candidates' calls (LangGraph Send);
+    results meet in `merge_comparisons` through the `candidate_assessments` reducer."""
+    base = {"round": job["round"], "project": job["project"], "allowed_ids": job["allowed_ids"]}
+    error = None
+    # The gateway occasionally returns a schema-valid stub or fails; retry once, then report the failure.
+    for _attempt in range(2):
+        try:
+            result = get_llm().structured(system=COMPARE_SYSTEM, user=job["prompt"], schema=CandidateComparison)
+            if result.assessment.similarities or result.assessment.gaps or result.assessment.rationale.strip():
+                return {"candidate_assessments": [{**base, "ok": True, "summary": result.requirement_summary,
+                                                   "assessment": result.assessment.model_dump()}],
+                        "trace": [{"node": "compare_candidate", "project": job["project"], "source": "llm"}]}
+            error = "LLMRefusal: empty assessment"
+        except Exception as exc:  # noqa: BLE001 - one candidate's failure must not lose the others
+            error = f"{type(exc).__name__}: {exc}"[:300]
+        log.warning("compare_candidate %s attempt %d failed: %s", job["project"], _attempt + 1, error)
+    return {"candidate_assessments": [{**base, "ok": False, "error": error}],
+            "errors": [f"compare_candidate {job['project']}: {error}"],
+            "trace": [{"node": "compare_candidate", "project": job["project"], "source": "failed"}]}
+
+
+def merge_comparisons(state: EnterpriseAgentState) -> dict:
+    """Join the parallel comparisons, in candidate order. Code checks each one: unknown source ids are
+    dropped, points with no valid id are discarded, and a candidate whose call failed gets the rule-based
+    comparison, labelled as such."""
+    candidates = state.get("candidates", [])
+    round_ = state.get("compare_round")
+    got = {e["project"]: e for e in state.get("candidate_assessments", []) if e.get("round") == round_}
+    results, dropped, summary, failed = [], 0, None, []
+    for c in candidates[:MAX_CANDIDATES_FOR_LLM]:
+        e = got.get(c["project"])
+        if not e or not e.get("ok"):
+            failed.append(c)
             continue
+        allowed = set(e["allowed_ids"])
+        a = e["assessment"]
+        summary = summary or e.get("summary")
 
-        def keep(points: list[Point], require_ids: bool = True) -> list[dict]:
+        def keep(points: list[dict], require_ids: bool = True, allowed: set = allowed) -> list[dict]:
             nonlocal dropped
             out = []
             for p in points:
-                ids = pack.valid(p.source_ids)
+                ids = valid_ids(p.get("source_ids", []), allowed)
                 if ids or not require_ids:
-                    out.append({"point": pack.clean_text(p.point), "source_ids": ids})
+                    out.append({"point": clean_ids(p["point"], allowed), "source_ids": ids})
                 else:
                     dropped += 1
             return out
 
-        results.append(
-            {
-                "project": a.project,
-                "feature": by_project[a.project]["feature"],
-                "similarities": keep(a.similarities),
-                "gaps": keep(a.gaps, require_ids=False),  # "no evidence of X" may have nothing to cite
-                "risks": keep(a.risks),
-                "compatibility_questions": a.compatibility_questions,
-                "recommendation": a.recommendation,
-                "rationale": pack.clean_text(a.rationale),
-                "next_steps": a.next_steps,
-            }
-        )
-    results += _deterministic_comparison([c for c in candidates if c["project"] not in {r["project"] for r in results}],
-                                         "skipped")
-    return {
-        "comparison_results": results,
-        "requirement_summary": result.requirement_summary,
-        "source_index": {sid: pack.citation(sid) for sid in [f"S{i}" for i in range(1, len(pack) + 1)]},
-        "trace": [{"node": "compare_implementations", "source": "llm", "results": len(results),
-                   "sources": len(pack), "dropped_unsupported_points": dropped}],
-    }
+        results.append({
+            "project": c["project"],  # the job's id, whatever name the model wrote back
+            "feature": c["feature"],
+            "similarities": keep(a["similarities"]),
+            "gaps": keep(a["gaps"], require_ids=False),  # "no evidence of X" may have nothing to cite
+            "risks": keep(a["risks"]),
+            "compatibility_questions": a["compatibility_questions"],
+            "recommendation": a["recommendation"],
+            "rationale": clean_ids(a["rationale"], allowed),
+            "next_steps": a["next_steps"],
+        })
+    results += _deterministic_comparison(failed, "failed")
+    results += _deterministic_comparison(candidates[MAX_CANDIDATES_FOR_LLM:], "skipped")
+    out = {"comparison_results": results,
+           "trace": [{"node": "merge_comparisons", "source": "llm" if results and not results[0].get("fallback") else "rules_fallback",
+                      "parallel_calls": len(got), "failed": len(failed), "results": len(results),
+                      "dropped_unsupported_points": dropped}]}
+    if summary:
+        out["requirement_summary"] = summary
+    return out
 
 
 # --------------------------------------------------------------------------- verify (rules only)

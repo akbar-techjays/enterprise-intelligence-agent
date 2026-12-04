@@ -104,7 +104,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       try {
-        const res = await api.ask(user, q, project || undefined, (s) => patchTurn(chatId!, turn.id, (t) => ({ steps: [...t.steps, s] })), ctrl.signal);
+        const res = await api.ask(user, q, project || undefined, (s) => patchTurn(chatId!, turn.id, (t) => ({ steps: [...t.steps, s] })), ctrl.signal, `chat-${chatId}`);
         patchTurn(chatId, turn.id, () => ({ res, running: false }));
       } catch (e) {
         const aborted = (e as Error).name === "AbortError";

@@ -6,7 +6,7 @@
 
 An enterprise knowledge agent. It answers policy questions, and it finds features in other projects that a new requirement could reuse. Every answer cites the file, lines and version or commit it came from.
 
-It runs on one LangGraph graph of 14 nodes, over Postgres with pgvector. The data is synthetic: three projects, three repos and versioned policies, with traps built in.
+It runs on one LangGraph graph of 18 nodes, over Postgres with pgvector. The data is synthetic: three projects, three repos and versioned policies, with traps built in.
 
 ## What worked
 

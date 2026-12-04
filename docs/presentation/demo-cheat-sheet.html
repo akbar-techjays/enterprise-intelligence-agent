@@ -101,12 +101,12 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
     <div class="field">
       <div class="flabel">Real-Time Use Case &amp; Architecture (2 bullets)</div>
       <div class="ftext">- Enterprise knowledge agent for a company with many projects. It answers "what is the policy?", "how does this system work and why?" and "have we built this before, can we reuse it?" with every claim cited to docs or code (file and lines). It refuses projects the user cannot see, and says "not recorded" instead of guessing. A shareable Claude Code skill (/capture-system) writes a verified "system card" per repo (architecture, decisions, limits, diagrams, docs-vs-code mismatches), and a GitHub Action keeps it current on every merge.
-- Next.js UI with live step streaming → FastAPI → one LangGraph graph of 15 nodes, only 3 of which call Claude (Haiku to understand, Sonnet to compare and answer). Routing, permissions, evidence checks and confidence labels are plain code. Search is hybrid keyword + vector on Postgres/pgvector, or an in-memory index offline. A reuse suggestion pauses with interrupt() and a Postgres checkpointer until the requesting team's lead approves, then resumes.</div><button class="copy" type="button">Copy</button>
+- Next.js UI with live step streaming → FastAPI → one LangGraph graph of 18 nodes, only 3 of which call Claude (Haiku to understand, Sonnet to compare and answer). A reuse question compares every candidate project in parallel (LangGraph Send, one Sonnet call each), and follow-up questions are read with the chat's earlier turns (LangGraph store). Routing, permissions, evidence checks and confidence labels are plain code. Search is hybrid keyword + vector on Postgres/pgvector, or an in-memory index offline. A reuse suggestion pauses with interrupt() and a Postgres checkpointer until the requesting team's lead approves, then resumes.</div><button class="copy" type="button">Copy</button>
     </div>
     <div class="field">
       <div class="flabel">What's Working + Latency/Guardrail Lessons</div>
-      <div class="ftext">- Results: 18–20/20 golden questions with the full stack (100% citation recall, 0 safety violations); 19/20 offline with no model and no database; 7/7 system-card questions; reuse finding 100% and precision 100% on our practice set. On Netflix Dispatch (72k lines) the skill wrote a card in ~8 min with 226 verified claims and found 6 docs-vs-code mismatches. 93 tests.
-- Latency: ~10 s for policy and "how does it work" questions (2 model calls, ~13k tokens in); ~45 s for a reuse comparison (~30k tokens). Every step is traced with time and tokens.
+      <div class="ftext">- Results: 18–20/20 golden questions with the full stack (100% citation recall, 0 safety violations); 19/20 offline with no model and no database; 7/7 system-card questions; reuse finding 100% and precision 100% on our practice set. On Netflix Dispatch (72k lines) the skill wrote a card in ~8 min with 226 verified claims and found 6 docs-vs-code mismatches. 99 tests.
+- Latency: ~10 s for policy and "how does it work" questions (2 model calls, ~13k tokens in); ~38 s for a reuse comparison (~33k tokens; ~50 s before the per-candidate calls ran in parallel). Every step is traced with time and tokens.
 - Guardrail lessons: the model proposes, code decides. Citations are checked, every card claim is checked against real file lines, and "not recorded" beats a guess. Card sections needed their own small source budget, or they pushed the original docs out of answers. A silent fallback bug (the model answered with a project's name instead of its id, so its comparison was dropped) taught us to label every fallback. Empty gateway replies are retried once, then fall back to rules.</div><button class="copy" type="button">Copy</button>
     </div>
     <div class="field">
@@ -144,6 +144,9 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <div class="q"><span>Where does the notification service store delivery status, and what happens on restart?</span><button class="copy" type="button">Copy</button></div>
         <span class="say">"Paarunga, ovvoru step-um screen-la theriyudhu. Answer: memory-la, restart-la pogum. Document 'PostgreSQL' nu solludhu, code vera maadhiri panudhu. Adhaiyum kandupidichudhu."</span>
         <span class="muted">Click: <b>How I got this</b> → steps kaattunga.</span>
+        <span class="do">Adhe chat-la follow-up (enna "it" nu sollaama):</span>
+        <div class="q"><span>is it tested?</span><button class="copy" type="button">Copy</button></div>
+        <span class="say">"Munnadi kettadha nyabagam vechu 'delivery status tracking tested-a?' nu purinjukkichu. Mela 'Read as a follow-up' nu kaattudhu. Idhu LangGraph store: chat memory."</span>
       </div></li>
       <li><span class="time">3:00</span><div class="step">
         <span class="do">Sources-la "System card" click → <b>Open the full system card with diagrams</b></span>
@@ -155,8 +158,8 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <span class="say">"Reason yaarum ezhudhala. Adhanaala AI 'not recorded' nu sollichu, guess pannala. Idhu dhaan namma safety."</span>
       </div></li>
       <li><span class="time">5:00</span><div class="step">
-        <span class="do"><b>Find reusable work</b> → <b>Order notifications (E-commerce)</b> example → <b>Find reusable work</b> button (~40 s)</span>
-        <span class="say">"Wait pannumbodhu: AI ippo notification service-oda real code-a padichu compare pannudhu." Result: "Reuse with gaps, indha file, indha lines. Aanaa team lead approve pannaama final illa."</span>
+        <span class="do"><b>Find reusable work</b> → <b>Order notifications (E-commerce)</b> example → <b>Find reusable work</b> button (~35 s)</span>
+        <span class="say">"Wait pannumbodhu: AI ippo ovvoru project-oda real code-ayum <b>orey neram (parallel)</b> padichu compare pannudhu. Munnadi 50 s, ippo ~38 s." Result: "Reuse with gaps, indha file, indha lines. Aanaa team lead approve pannaama final illa."</span>
         <span class="muted">Result-la <b>Request approval from Storefront Lead</b> button click pannunga. Click pannaadha varaikkum lead-ku edhuvum pogaadhu.</span>
       </div></li>
       <li><span class="time">7:00</span><div class="step">
@@ -183,7 +186,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
       <div class="card">
         <h3>1. Answer agent</h3>
         <p>Office receptionist maadhiri: kelvi purinjukkum, permission check, files-la thedum, proof check, answer.</p>
-        <span class="flow">15 steps · 3 mattum AI (Claude) · meedhi normal program</span>
+        <span class="flow">18 steps · 3 mattum AI (Claude) · meedhi normal program</span>
       </div>
       <div class="card">
         <h3>2. Card ezhudhra agent</h3>
@@ -206,6 +209,8 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <li><b>Order fix:</b> endha step eppo nu naama decide panrom, AI illa. Safe.</li>
         <li><b>Wait panna mudiyum:</b> team lead approve pannra varaikkum pause, appuram continue.</li>
         <li><b>Ellaam theriyum:</b> "How I got this"-la ovvoru step-um, evlo neram, evlo tokens nu kooda.</li>
+        <li><b>Parallel:</b> reuse-la ovvoru project-um thani AI call, ellam orey neram (Send). 50 s → 38 s.</li>
+        <li><b>Memory:</b> "is it tested?" maadhiri follow-up-a munnadi kelvi vechu purinjukkum (Store).</li>
       </ul>
       <p style="margin-top:8px"><b>Compare panninom:</b> LangGraph vs naame ezhudhina raw loop vs CrewAI (multi-agent). Raw loop-la "wait for lead" panna naame database, resume ellaam ezhudhanum; CrewAI-la AI-ae order decide pannum, safety kammi. Adhanaala LangGraph. Full details: <code>DECISIONS.md</code>.</p>
     </div>
@@ -219,7 +224,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <tr><td>Normal questions, full app (database + AI)</td><td class="num">20 / 20</td></tr>
         <tr><td>Same questions, Docker illaama, AI illaama (simple keyword mode)</td><td class="num">19 / 20</td></tr>
         <tr><td>"Eppadi build pannaanga / yen" questions</td><td class="num">7 / 7</td></tr>
-        <tr><td>Program checks (unit tests)</td><td class="num">91 pass</td></tr>
+        <tr><td>Program checks (unit tests)</td><td class="num">99 pass</td></tr>
         <tr><td>Permission illaadha data leak</td><td class="num">0</td></tr>
         <tr><td>"Reuse pannalaam" nu sonnadhu correct</td><td class="num">100%</td></tr>
         <tr><td>Netflix real project: card facts, ellaam code-la match</td><td class="num">226</td></tr>
@@ -247,9 +252,10 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
       <tbody>
         <tr><td>Agent enga?</td><td>Rendu: onnu kelvi-ku answer pannum, innonnu project-a document pannum.</td></tr>
         <tr><td>LangGraph yen? Multi-agent yen illa?</td><td>Steps order-la nadakkanum, team lead approval-ku wait pannanum. Multi-agent-na 20 AI calls, slow, control kammi. Namakku 2 calls podhum.</td></tr>
+        <tr><td>Framework illaama pannalaamaa?</td><td>Logic ellam normal Python dhaan. Aanaa 4 features naame ezhudhanum: approval-ku pause/resume (checkpointer), parallel compare (Send), chat memory (Store), live steps (streaming). Adhanaala LangGraph.</td></tr>
         <tr><td>AI thappu sonna?</td><td>Ovvoru answer-kum proof kaattum. Proof illaatti "theriyala" nu sollum. Mukkiyamaana decision manushan dhaan.</td></tr>
         <tr><td>Card pazhasaanaa?</td><td>Ovvoru time-um card-a code-oda check pannum, "outdated" nu kaattum. Code merge aanaa card update PR thaane varum.</td></tr>
-        <tr><td>Evlo fast? Evlo tokens?</td><td>Normal answer ~10 s, 2 AI calls, ~8k tokens in. Reuse compare ~50 s, ~30k tokens in (code padikkudhu). Ovvoru step-um trace-la theriyum.</td></tr>
+        <tr><td>Evlo fast? Evlo tokens?</td><td>Normal answer ~10 s, 2 AI calls, ~13k tokens in. Reuse ~38 s, ~33k tokens in (code padikkudhu; projects parallel-ah compare aagum, munnadi ~50 s). Ovvoru step-um trace-la theriyum.</td></tr>
         <tr><td>Raw loop / tools enga?</td><td><code>agent/raw_loop.py</code>: 5 tools, ovvonnukkum input schema. AI choose pannum, max 6 steps. Main app-la LangGraph, yen nu DECISIONS.md-la.</td></tr>
         <tr><td>Docker illaama run aagumaa?</td><td>Aamaa: <code>uv run python -m agent.cli --no-llm "question"</code>. Memory-la search, AI illaama kooda answer + trace varum (19/20 tests pass).</td></tr>
         <tr><td>LangSmith use panreengala?</td><td>Illa. Namma own trace screen-la. LangSmith-ku data veliya pogum, approval venum.</td></tr>

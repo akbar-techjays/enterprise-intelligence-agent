@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleHelp, Copy, History, Lock, MessageCircleQuestion, Scale, SearchX, type LucideIcon } from "lucide-react";
+import { Check, CircleHelp, Copy, CornerDownRight, History, Lock, MessageCircleQuestion, Scale, SearchX, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { AgentResponse, Citation } from "@/lib/types";
 import { Markdown } from "./Markdown";
@@ -169,6 +169,14 @@ export function ResultView({ res, onAsk }: { res: AgentResponse; onAsk?: (q: str
 
   return (
     <div className="space-y-4">
+      {d?.understood_as && (
+        <p className="flex items-start gap-1.5 text-xs text-zinc-500">
+          <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>
+            Read as a follow-up: <span className="text-zinc-700 dark:text-zinc-300">{d.understood_as}</span>
+          </span>
+        </p>
+      )}
       {main}
       {sources.length > 0 && (
         <section>

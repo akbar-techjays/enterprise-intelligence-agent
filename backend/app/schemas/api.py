@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 class AssistantQuery(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
     project_id: str | None = Field(default=None, description="Optional project context, e.g. project-b")
+    conversation_id: str | None = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9_-]+$",
+                                        description="The chat this question belongs to; earlier turns help read follow-ups")
 
 
 class FeatureDiscoveryRequest(BaseModel):
