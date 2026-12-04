@@ -114,19 +114,42 @@ def run_tool(step: Step, retriever, access, sources: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
-def scripted_policy(question: str, history: list[dict]) -> Step:
-    """Stand-in for the model with --no-llm: search docs, then code, then answer with what was found."""
+def _named_projects(question: str) -> set[str]:
+    from agent.projects import STATIC_ALIASES
+
+    q = question.lower()
+    return {slug for alias, slug in STATIC_ALIASES.items() if alias in q}
+
+
+def scripted_policy(question: str, history: list[dict], access=None) -> Step:
+    """Stand-in for the model with --no-llm, so the loop runs without an API. It follows simple rules:
+    refuse a project the user cannot read; otherwise pick the tool by keywords (policy, code or docs), read
+    the top file found, then answer citing what it found."""
+    q = question.lower()
+    denied = sorted(_named_projects(question) - set((access or {}).get("project_ids", []))) if access else []
+    if denied and not history:
+        return Step(thought="The question names a project this user cannot read.", tool="answer",
+                    text=f"You don't have access to {', '.join(denied)}, so I did not search it.", cited=[])
     done = [h["step"]["tool"] for h in history]
-    if "search_project_docs" not in done and "search_policies" not in done:
-        policy = any(w in question.lower() for w in ("leave", "policy", "home", "expense", "holiday"))
-        return Step(thought="Start with the documents.", tool="search_policies" if policy else "search_project_docs",
-                    query=question)
-    if "search_code" not in done and "search_policies" not in done:
-        return Step(thought="Check the code too.", tool="search_code", query=question)
-    ids = [sid for h in history for sid in h.get("ids", [])][:4]
+    found = [sid for h in history for sid in h.get("ids", [])]
+    if not done:
+        if any(w in q for w in ("leave", "policy", "home", "expense", "holiday", "handbook")):
+            return Step(thought="A policy question: search the policies.", tool="search_policies", query=question)
+        if any(w in q for w in ("code", "implementation", "implemented", "function", "show me", "file")):
+            return Step(thought="Asks for code: search the code.", tool="search_code", query=question)
+        return Step(thought="A design question: search the project documents.", tool="search_project_docs", query=question)
+    if found and "read_file" not in done:
+        top = history[0]["top_path"] if history[0].get("top_path") else None
+        if top:
+            return Step(thought="Read the top file found.", tool="read_file", path=top)
+    if not found and len(done) < 2:
+        other = "search_code" if done[0] != "search_code" else "search_project_docs"
+        return Step(thought="Nothing found; try the other kind of source.", tool=other, query=question)
+    if not found:
+        return Step(thought="Nothing found anywhere I can see.", tool="answer",
+                    text="I could not find this in the sources you can see.", cited=[])
     return Step(thought="Enough evidence; answer with the sources found.", tool="answer",
-                text="Relevant sources: " + ", ".join(ids) if ids else "I could not find this in sources you can see.",
-                cited=ids)
+                text="Relevant sources: " + ", ".join(found[:5]), cited=found[:5])
 
 
 def run(question: str, access, retriever, use_llm: bool = True, max_steps: int = MAX_STEPS) -> dict:
@@ -141,7 +164,7 @@ def run(question: str, access, retriever, use_llm: bool = True, max_steps: int =
         if use_llm:
             step = get_llm().structured(system=SYSTEM, user=transcript, schema=Step, fast=False, usage=usage)
         else:
-            step = scripted_policy(question, history)
+            step = scripted_policy(question, history, access)
         entry = {"n": n, "step": step.model_dump(exclude_none=True), "model_ms": int((time.perf_counter() - start) * 1000),
                  "tokens": f"{usage.input_tokens}/{usage.output_tokens}" if use_llm else "-"}
         if step.tool == "answer":
@@ -155,8 +178,9 @@ def run(question: str, access, retriever, use_llm: bool = True, max_steps: int =
         problem = validate_input(step)
         result = f"Invalid call: {problem}. Call the tool again with that input." if problem else \
             run_tool(step, retriever, access, sources)
+        new_ids = list(sources)[before:]
         entry |= {"tool_ms": int((time.perf_counter() - t0) * 1000), "results": len(sources) - before,
-                  "ids": list(sources)[before:]}
+                  "ids": new_ids, "top_path": sources[new_ids[0]]["citation"]["path"] if new_ids else None}
         history.append(entry)
         transcript += (f"\n\nTurn {n}: you called {step.tool}"
                        f"({json.dumps({k: v for k, v in step.model_dump().items() if k in ('query', 'project', 'path') and v})})"

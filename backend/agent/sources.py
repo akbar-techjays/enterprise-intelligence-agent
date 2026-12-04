@@ -57,6 +57,9 @@ class SourcePack:
             out.append(f'<source id="{sid}" {attrs}>\n{body}\n</source>')
         return "\n".join(out)
 
+    def hit(self, sid: str) -> dict:
+        return self._by_id[sid]
+
     def __contains__(self, sid: str) -> bool:
         return sid in self._by_id
 

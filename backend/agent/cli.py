@@ -67,15 +67,20 @@ def main() -> int:
           f"{'local' if not args.pg else 'postgres'} index\n")
     print(out.get("final_response", "").strip(), "\n")
     print("Trace")
-    print(f"  {'step':<26}{'ms':>7}{'model calls':>13}{'tokens in/out':>16}  details")
+    print(f"  {'step':<26}{'ms':>8}{'model calls':>13}{'tokens in/out':>16}  model (details on the next line)")
     tin = tout = calls = 0
     for t in out.get("trace", []):
-        extra = {k: v for k, v in t.items() if k not in ("node", "ms", "llm_calls", "input_tokens", "output_tokens", "model")}
+        extra = {k: v for k, v in t.items()
+                 if k not in ("node", "ms", "llm_calls", "input_tokens", "output_tokens", "model", "calls")}
         tok = f"{t.get('input_tokens', 0)}/{t.get('output_tokens', 0)}" if t.get("llm_calls") else ""
         tin, tout, calls = tin + t.get("input_tokens", 0), tout + t.get("output_tokens", 0), calls + t.get("llm_calls", 0)
-        detail = json.dumps(extra, default=str)[:70] if extra else ""
-        print(f"  {t['node']:<26}{t.get('ms', ''):>7}{t.get('llm_calls', '') or '':>13}{tok:>16}  {detail}")
-    print(f"  {'total':<26}{total:>7}{calls or '':>13}{(f'{tin}/{tout}' if calls else ''):>16}")
+        print(f"  {t['node']:<26}{t.get('ms', ''):>8}{t.get('llm_calls', '') or '':>13}{tok:>16}  {t.get('model', '')}")
+        for c in t.get("calls", []):
+            print(f"  {'':<26}{'':>8}{'':>13}{'':>16}    call: {c['model']} {c['input_tokens']}/{c['output_tokens']} tokens, "
+                  f"{c['latency_ms']} ms{' ' + c['error'] if c.get('error') else ''}")
+        if extra:
+            print(f"      {json.dumps(extra, default=str)}")
+    print(f"  {'total':<26}{total:>8}{calls or '':>13}{(f'{tin}/{tout}' if calls else ''):>16}")
     if out.get("errors"):
         print("\nFallbacks:", *out["errors"], sep="\n  ")
     return 0

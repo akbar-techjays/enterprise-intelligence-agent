@@ -96,11 +96,12 @@ def traced(name: str, fn):
             out = fn(state) or {}
         finally:
             LLM_CALLS.reset(token)
-        timing = {"ms": int((time.perf_counter() - start) * 1000)}
+        timing = {"ms": round((time.perf_counter() - start) * 1000, 1)}
         if calls:
             timing |= {"llm_calls": len(calls), "input_tokens": sum(c["input_tokens"] for c in calls),
                        "output_tokens": sum(c["output_tokens"] for c in calls),
-                       "model": ", ".join(dict.fromkeys(c["model"] for c in calls))}
+                       "model": ", ".join(dict.fromkeys(c["model"] for c in calls)),
+                       "calls": calls}  # each model call: model, tokens in/out, latency_ms (and error, if any)
         steps = out.get("trace") or [{"node": name}]
         out["trace"] = [{**steps[0], **timing}, *steps[1:]]
         return out

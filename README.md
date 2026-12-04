@@ -143,13 +143,29 @@ uv run python -m agent.raw_loop --no-llm "Show me the retry code in Project A"
 uv run python ../evaluations/e2e_eval.py --local --no-llm
 uv run python ../evaluations/e2e_eval.py --local --no-llm --cases ../evaluations/test_cases/system_cards.json
 
-uv run pytest -q    # 84 unit tests, no services needed
+uv run pytest -q    # 84 pass, 9 skipped (those need Postgres)
 ```
+
+**What offline output looks like.** Without a model nothing is paraphrased. The answer quotes the best
+current source, then lists every source it used, followed by the step trace:
+
+```
+From the best current source [S1]: "## 2. Allowance - Employees may work from home up to **3 days per week**
+(hybrid). - WFH days are agreed with the direct manager and recorded in the team calendar. ..."
+
+Relevant sources:
+- Work From Home Policy [S1]  ...
+Note: [S3] Work From Home Policy is superseded by POL-WFH-002; it is not the current rule.
+```
+
+Reuse questions without a model use rule-based matching. They list the right code and documents, but the
+verdict stays at "Might be related, check it", because only the model's comparison can justify
+"Reuse with gaps" (E3).
 
 The same commands without `--no-llm` call Claude through the configured gateway, and the trace then shows
 tokens and latency per step. Offline (no model, keyword search) the golden set passes 19 of 20 cases (intent 100%, citation recall
 100%, 0 safety violations). The miss is GC-014: without a model, the rules cannot tell that the leave policy
-does not cover sabbaticals. The full stack with the model and Postgres passes 20 of 20. Details are in [Evals](#evals).
+does not cover sabbaticals. With the model and Postgres it passes 18–20 of 20 across runs; the model sometimes classifies GC-007 or GC-016 differently. Details are in [Evals](#evals).
 
 ## Full stack (one command)
 
@@ -257,10 +273,10 @@ All graded by code. Commands are run from `backend/`. Reports are written to `ev
 |---|---|---|
 | Golden set, offline (no Docker, no model) | `uv run python ../evaluations/e2e_eval.py --local --no-llm` | **19/20** pass · intent 100% · citation recall 100% · 0 safety violations (GC-014 needs a model to see that sabbaticals are not covered) |
 | Golden set, model + in-memory search | `uv run python ../evaluations/e2e_eval.py --local` | 10/20 pass · 0 safety violations. With a model but without vector search, answers miss some PRD and ADR citations; use the full stack for model runs. |
-| Golden set, full stack (Postgres + model) | `uv run python ../evaluations/e2e_eval.py` | **20/20** pass · citation recall 100% · 0 safety violations (2026-12-04; earlier runs 19–20/20, GC-007's intent sometimes flips) |
+| Golden set, full stack (Postgres + model) | `uv run python ../evaluations/e2e_eval.py` | **18–20/20** across runs on 2026-12-04, 0 safety violations. The misses are intent flips by the model on GC-007 (reuse vs discovery) and GC-016 (sometimes read as too vague); citations are 100% whenever the intent is right. |
 | System-card questions | `... e2e_eval.py --cases ../evaluations/test_cases/system_cards.json` | **7/7** full stack; 5/7 offline |
 | Retrieval | `uv run python ../evaluations/retrieval_eval.py` | recall@8 94% |
 | Reuse (pilot B ← A) | `uv run python ../evaluations/reuse_eval.py` | finding 100%, judging precision 100% (practice set written by us; the 40-case answer key awaits two engineers' labels) |
-| Unit tests | `uv run pytest -q` | 91 pass (82 pass + 9 skipped without Postgres) |
+| Unit tests | `uv run pytest -q` | 93 with Postgres running; 84 pass + 9 skipped without it |
 
 Honest limits: the golden set and practice set were written by the builder, and the data is synthetic.

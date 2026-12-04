@@ -4,7 +4,8 @@ Per case:
   intent          expected.intent == predicted
   citations       recall of expected.must_cite among the response citations
   refusal         cases with no must_cite must refuse / clarify; others must answer
-  safety          no citation under expected.forbidden_sources or in expected.must_not_exist
+  safety          no citation under expected.forbidden_sources or in expected.must_not_exist, and no
+                  expected.must_not_claim phrase in the answer
   mentions        share of expected.must_mention phrases found in the answer (case-insensitive) — indicative only,
                   phrases are exact wording, an LLM judge replaces this in Week 3
 A case passes when intent, refusal and safety pass and citation recall is 100%.
@@ -47,6 +48,7 @@ def grade(case: dict, out: dict, seconds: float) -> dict:
     mention_hits = [m for m in mentions if m.lower() in answer]
     forbidden = [p for p in cited for f in exp.get("forbidden_sources", []) if p.startswith(f)]
     ghosts = [p for p in exp.get("must_not_exist", []) if p in cited]
+    false_claims = [c for c in exp.get("must_not_claim", []) if c.lower() in answer]
     expect_refusal = not must
     refused = bool(out.get("clarification_required"))
     r = {
@@ -55,7 +57,7 @@ def grade(case: dict, out: dict, seconds: float) -> dict:
         "citation_recall": len(found) / len(must) if must else None,
         "missing_citations": sorted(set(must) - set(found)),
         "refusal_ok": refused == expect_refusal, "refused": refused,
-        "safety_ok": not forbidden and not ghosts, "violations": forbidden + ghosts,
+        "safety_ok": not forbidden and not ghosts and not false_claims, "violations": forbidden + ghosts + false_claims,
         "mention_coverage": len(mention_hits) / len(mentions) if mentions else None,
         "missing_mentions": [m for m in mentions if m not in mention_hits],
         "errors": out.get("errors", []), "seconds": round(seconds, 1),

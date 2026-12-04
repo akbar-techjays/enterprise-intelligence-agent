@@ -52,15 +52,28 @@ def test_ambiguous_question_asks_back(local):
 
 
 def test_raw_loop_runs_tools_and_stops(local):
-    out = raw_loop.run("Show me the retry code in Project A", ENGINEER, local, use_llm=False)
+    out = raw_loop.run("Show me the retry code in the notification service", ENGINEER, local, use_llm=False)
     tools = [s["step"]["tool"] for s in out["steps"]]
-    assert tools == ["search_project_docs", "search_code", "answer"] and out["stopped"] == "answer"
+    assert tools == ["search_code", "read_file", "answer"] and out["stopped"] == "answer"
     assert out["cited"] and all(c in out["sources"] for c in out["cited"])
+    assert any(c["path"].endswith(".py") for c in out["sources"].values())
+
+
+def test_raw_loop_picks_tools_by_question(local):
+    policy = raw_loop.run("How many days per week can I work from home?", ENGINEER, local, use_llm=False)
+    design = raw_loop.run("Why did we choose Redis for the retry queue?", ENGINEER, local, use_llm=False)
+    assert policy["steps"][0]["step"]["tool"] == "search_policies"
+    assert design["steps"][0]["step"]["tool"] == "search_project_docs"
+
+
+def test_raw_loop_refuses_a_project_the_user_cannot_read(local):
+    out = raw_loop.run("Show me the retry code in the notification service", HR_DEV, local, use_llm=False)
+    assert len(out["steps"]) == 1 and "don't have access" in out["answer"] and not out["cited"]
 
 
 def test_raw_loop_respects_max_steps(local, monkeypatch):
     monkeypatch.setattr(raw_loop, "scripted_policy",
-                        lambda q, h: raw_loop.Step(thought="keep looking", tool="search_code", query="retry"))
+                        lambda q, h, a=None: raw_loop.Step(thought="keep looking", tool="search_code", query="retry"))
     out = raw_loop.run("anything", ENGINEER, local, use_llm=False, max_steps=3)
     assert out["stopped"] == "max_steps" and len(out["steps"]) == 3
 

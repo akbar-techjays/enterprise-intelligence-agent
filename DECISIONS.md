@@ -30,8 +30,8 @@ gateway, and the Week 3 plan swaps models.
 
 ### Spikes
 
-**Spike 1: LangGraph.** The product is built on it: [backend/agent/graph.py](backend/agent/graph.py),
-15 nodes.
+**Spike 1: LangGraph** (2026-11-30 to 12-01, about one day; it became the product):
+[backend/agent/graph.py](backend/agent/graph.py), 15 nodes.
 - Easy:
   - conditional routing by intent;
   - state merged by reducers (the `trace` list accumulates across nodes);
@@ -47,7 +47,7 @@ gateway, and the Week 3 plan swaps models.
     per-node usage hook of its own.
   - The streamed `__interrupt__` update has a different shape from the other updates.
 
-**Spike 2: hand-written loop.**
+**Spike 2: hand-written loop** (2026-12-04, about two hours).
 - Code: [backend/agent/raw_loop.py](backend/agent/raw_loop.py). The model picks a tool each turn from
   declared schemas (`search_policies`, `search_project_docs`, `search_code`, `read_file`, `answer`), the
   loop runs the tool and appends the result, and it stops at `MAX_STEPS = 6`.
@@ -69,6 +69,25 @@ gateway, and the Week 3 plan swaps models.
     answered well in 2 steps (about 13 s).
   - But the model, not code, decides whether to look at the code at all. For our trust rules (README ≠
     proof, permission checks always run) that is the wrong default.
+
+### Same question, both spikes
+
+"Why did we choose Redis for the notification retry queue?", run on 2026-12-04 with Claude through the same
+gateway and the same retriever. Commands: `agent.raw_loop "..."` and `agent.cli --pg "..."`.
+
+| | Hand-written loop (model picks tools) | LangGraph graph (code picks steps) |
+|---|---|---|
+| Steps | 3: search docs → read the ADR → answer | 8 fixed steps (understand, classify, permissions, docs + cards, code, verify, answer, format) |
+| Model calls | 3 (Sonnet each turn) | 2 (Haiku to understand, Sonnet to answer) |
+| Tokens in / out | 13,561 / 791 | 12,787 / 1,055 |
+| Time | 15.6 s | 10.0 s |
+| Sources cited | system card, ADR-001 | ADR-001 (5 sections), retry.py (2 spans), system card |
+| Was the code checked? | No: the model decided the ADR was enough | Yes: code search runs on every project question |
+| Permission check | Only through the retriever's filter | An explicit step that refuses before any search |
+
+Similar cost, but the graph was faster here, cited the code, and refuses access deterministically. The loop's
+quality depends on what the model chooses to look at. Records:
+[docs/runs/raw-loop-with-model.txt](docs/runs/raw-loop-with-model.txt) and the trace example in the README.
 
 ### Decision
 

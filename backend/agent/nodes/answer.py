@@ -53,8 +53,15 @@ def _hits(state: EnterpriseAgentState) -> list[dict]:
 
 
 def _rules_answer(pack: SourcePack, ids: list[str]) -> dict:
+    """No model: quote the best current source, then list every source. Nothing is paraphrased or invented."""
     lines = [f"- {pack.citation(s).get('title')} [{s}]" for s in ids]
-    return {"answerable": bool(ids), "text": "Relevant sources:\n" + "\n".join(lines), "cited": ids,
+    best = next((s for s in ids if pack.citation(s).get("status") != "superseded"), None)
+    quote = ""
+    if best:
+        body = pack.hit(best)["content"].split("\n", 1)[-1].strip()  # drop the "Title (path)" header line
+        excerpt = " ".join(ln.strip() for ln in body.splitlines() if ln.strip())[:400]
+        quote = f"From the best current source [{best}]: \"{excerpt}\"\n\n"
+    return {"answerable": bool(ids), "text": quote + "Relevant sources:\n" + "\n".join(lines), "cited": ids,
             "conflicts": [], "open_questions": [], "source": "rules"}
 
 
