@@ -3,6 +3,10 @@
 Everything here is fictional: Northwind Labs, its people, projects, providers
 (MailPost, TextRelay, PushBeam, AuthHarbor, PayLane, EventStream) and repos.
 
+`github_repos/` stands in for other teams' GitHub repositories. Real deployments read each team's repository
+through GitHub and copy nothing here. The synthetic copies exist so everything runs from one clone, offline
+(bootcamp rule: synthetic data only).
+
 ## Layout
 | Path | Contents |
 |------|----------|

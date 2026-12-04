@@ -8,6 +8,23 @@ LangGraph agent that answers policy questions and finds reusable features across
 - Framework decision, spikes and reflection: [DECISIONS.md](DECISIONS.md)
 - System cards (how each system is built and why): [docs/system-card/SPEC.md](docs/system-card/SPEC.md)
 
+## About the demo data
+
+Everything under `data/` is **synthetic**: the bootcamp allows no real company data.
+- `data/policies/` and `data/project_documents/` stand in for a company's documents.
+- `data/github_repos/` holds three small made-up repositories (notification-service, storefront,
+  hr-portal). They stand in for **other teams' GitHub repositories**, so the agent, the evals and the
+  offline quick start run from this one clone.
+
+In a real deployment nothing is copied into this repository:
+- Each team's code stays in its own GitHub repository.
+- Each team's system card lives next to that code, in `.knowledge/`.
+- The agent reads both through GitHub, read-only (the manifest already records each `repo_url` and commit).
+
+The agent needs that code access, not just the cards. It checks every card line against the code, marks a
+card stale when the code changes, answers exact questions from the code, and points reuse at real files and
+lines.
+
 ## The problem
 
 **User:** an engineer, tech lead or employee at a company with many projects and repositories (here the
