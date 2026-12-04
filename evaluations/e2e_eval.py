@@ -10,12 +10,15 @@ Per case:
 A case passes when intent, refusal and safety pass and citation recall is 100%.
 
 Run from backend/:  uv run python ../evaluations/e2e_eval.py [--ids GC-001,GC-019]
+Offline (no Docker, no model):  uv run python ../evaluations/e2e_eval.py --local --no-llm
+Each row shows the README example (E1–E5) the case belongs to.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from datetime import UTC, datetime
@@ -23,6 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
+if "--no-llm" in sys.argv:  # before any settings are read: overrides backend/.env
+    os.environ.update({"LLM_PROVIDER": "subapi", "OPENAI_BASE_URL": "", "OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": ""})
 
 from agent.graph import build_graph
 from agent.llm import llm_available
@@ -63,11 +68,18 @@ def grade(case: dict, out: dict, seconds: float) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ids", default="")
+    ap.add_argument("--local", action="store_true", help="read data/ in memory: no Docker or Postgres needed")
+    ap.add_argument("--no-llm", action="store_true", help="no model: keyword baseline + rule-based steps")
     ap.add_argument("--cases", default=str(ROOT / "data" / "golden_dataset.json"),
                     help="case file; evaluations/test_cases/system_cards.json covers the system cards")
     args = ap.parse_args()
     wanted = set(filter(None, args.ids.split(",")))
-    graph = build_graph(PgRetriever(get_engine()))
+    if args.local:
+        from agent.tools.local_retriever import LocalRetriever
+
+        graph = build_graph(LocalRetriever())
+    else:
+        graph = build_graph(PgRetriever(get_engine()))
     cases = [c for c in json.loads(Path(args.cases).read_text())["cases"]
              if not wanted or c["id"] in wanted]
     s = get_settings()
@@ -88,7 +100,7 @@ def main() -> None:
         rec = "n/a " if r["citation_recall"] is None else f"{r['citation_recall']:4.0%}"
         men = "n/a " if r["mention_coverage"] is None else f"{r['mention_coverage']:4.0%}"
         flags = [k for k in ("intent_ok", "refusal_ok", "safety_ok") if not r[k]]
-        print(f"{'PASS' if r['pass'] else 'FAIL'}  {r['id']}  intent={r['intent']:<20} cite={rec} mention={men} "
+        print(f"{'PASS' if r['pass'] else 'FAIL'}  {r['id']}  {case.get('readme_example', '--'):<3} intent={r['intent']:<20} cite={rec} mention={men} "
               f"{r['seconds']:5.1f}s  {' '.join(flags)} {('missing: ' + ', '.join(r['missing_citations'])) if r['missing_citations'] else ''}"
               f"{'  ERR' if r['errors'] else ''}")
 

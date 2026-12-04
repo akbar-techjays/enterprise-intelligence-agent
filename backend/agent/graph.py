@@ -21,14 +21,16 @@ the run ends at the draft with review_status "pending".
 
 from __future__ import annotations
 
+import time
+
 from langgraph.graph import END, START, StateGraph
 
 from agent.nodes.access import check_permissions
 from agent.nodes.analysis import (
     await_review,
-    make_compare_implementations,
     generate_recommendation,
     human_review,
+    make_compare_implementations,
     match_features,
     verify_evidence,
 )
@@ -79,26 +81,57 @@ def route_after_review(state: EnterpriseAgentState) -> str:
     return "compare_implementations" if state.get("review_status") == "needs_more_analysis" else "format_response"
 
 
+def traced(name: str, fn):
+    """Run a node and add its wall time and model usage to its trace entry.
+
+    Every trace step then shows ms, model calls, input/output tokens and the model used, so a run's cost and
+    latency can be read step by step (the UI's "How I got this" and `python -m agent.cli`)."""
+    from agent.llm import LLM_CALLS
+
+    def run(state):
+        calls: list[dict] = []
+        token = LLM_CALLS.set(calls)
+        start = time.perf_counter()
+        try:
+            out = fn(state) or {}
+        finally:
+            LLM_CALLS.reset(token)
+        timing = {"ms": int((time.perf_counter() - start) * 1000)}
+        if calls:
+            timing |= {"llm_calls": len(calls), "input_tokens": sum(c["input_tokens"] for c in calls),
+                       "output_tokens": sum(c["output_tokens"] for c in calls),
+                       "model": ", ".join(dict.fromkeys(c["model"] for c in calls))}
+        steps = out.get("trace") or [{"node": name}]
+        out["trace"] = [{**steps[0], **timing}, *steps[1:]]
+        return out
+
+    run.__name__ = name
+    return run
+
+
 def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
     retriever = retriever or NullRetriever()
     g = StateGraph(EnterpriseAgentState)
 
-    g.add_node("understand_query", understand_query)
-    g.add_node("classify_intent", classify_intent)
-    g.add_node("check_permissions", check_permissions)
-    g.add_node("retrieve_policies", make_retrieve_policies(retriever))
-    g.add_node("retrieve_projects", make_retrieve_projects(retriever))
-    g.add_node("search_github", make_search_github(retriever))
-    g.add_node("match_features", match_features)
-    g.add_node("compare_implementations", make_compare_implementations(retriever))
-    g.add_node("verify_evidence", verify_evidence)
-    g.add_node("generate_recommendation", generate_recommendation)
-    g.add_node("human_review", human_review)
-    g.add_node("compose_answer", compose_answer)
-    g.add_node("ask_clarification", ask_clarification)
-    g.add_node("format_response", format_response)
+    def _add(graph, name, fn):
+        graph.add_node(name, traced(name, fn))
+
+    _add(g, "understand_query", understand_query)
+    _add(g, "classify_intent", classify_intent)
+    _add(g, "check_permissions", check_permissions)
+    _add(g, "retrieve_policies", make_retrieve_policies(retriever))
+    _add(g, "retrieve_projects", make_retrieve_projects(retriever))
+    _add(g, "search_github", make_search_github(retriever))
+    _add(g, "match_features", match_features)
+    _add(g, "compare_implementations", make_compare_implementations(retriever))
+    _add(g, "verify_evidence", verify_evidence)
+    _add(g, "generate_recommendation", generate_recommendation)
+    _add(g, "human_review", human_review)
+    _add(g, "compose_answer", compose_answer)
+    _add(g, "ask_clarification", ask_clarification)
+    _add(g, "format_response", format_response)
     if checkpointer is not None:
-        g.add_node("await_review", await_review)
+        g.add_node("await_review", await_review)  # pauses via interrupt(); not timed
 
     g.add_edge(START, "understand_query")
     g.add_edge("understand_query", "classify_intent")

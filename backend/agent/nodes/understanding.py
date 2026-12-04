@@ -11,10 +11,10 @@ import re
 
 from pydantic import BaseModel, Field
 
+from agent.capabilities import normalize_capabilities
 from agent.llm import get_llm, llm_available
 from agent.projects import STATIC_ALIASES, resolve_projects
 from agent.prompts import UNDERSTAND_SYSTEM
-from agent.capabilities import normalize_capabilities
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
 
 VAGUE_FEATURE_CONFIDENCE = 0.75
@@ -68,7 +68,11 @@ def _keyword_baseline(query: str) -> QueryUnderstanding:
         intent = Intent.REUSE_ANALYSIS
     elif "compare" in q or " vs " in q or "versus" in q:
         intent = Intent.FEATURE_COMPARISON
-    elif any(w in q for w in ["why did", "why do", "decision", "chose", "choose"]):
+    elif any(w in q for w in ["why did", "why do", "why was", "why is", "decision", "chose", "choose"]):
+        intent = Intent.TECHNICAL_KNOWLEDGE
+    # Questions about one named system's internals: show me, where exactly, how does it work, what is the value.
+    elif re.search(r"\b(show me|where exactly|where does|where is .* implemented|how does|how do .* work|what is the "
+                   r"(maximum|minimum|default|limit)|how many times|exactly|is .* tested|what should i watch)\b", q):
         intent = Intent.TECHNICAL_KNOWLEDGE
     elif any(w in q for w in ["built", "implemented", "build a", "have we", "existing", "already"]) and caps:
         intent = Intent.FEATURE_DISCOVERY

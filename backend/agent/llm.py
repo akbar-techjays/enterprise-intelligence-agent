@@ -8,6 +8,7 @@ a config change (LLM_PROVIDER / LLM_MODEL), which the eval runner can sweep.
 from __future__ import annotations
 
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Protocol, TypeVar
 
@@ -31,6 +32,42 @@ class LLMUsage:
 
 class LLMRefusal(RuntimeError):
     pass
+
+
+# Per-node call log. The graph sets a list here while a node runs (agent/graph.py, `traced`), and every model
+# call made through get_llm() appends one entry, so each trace step can show its model, tokens and latency.
+LLM_CALLS: ContextVar[list[dict] | None] = ContextVar("llm_calls", default=None)
+
+
+class RecordedProvider:
+    """Wraps a provider: every structured() call is timed and logged to LLM_CALLS, success or failure."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.name = inner.name
+
+    def structured(self, *, system, user, schema, fast=False, usage=None):
+        own = LLMUsage()
+        start = time.perf_counter()
+        error = None
+        try:
+            return self.inner.structured(system=system, user=user, schema=schema, fast=fast, usage=own)
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            if usage is not None:
+                usage.calls += own.calls
+                usage.input_tokens += own.input_tokens
+                usage.output_tokens += own.output_tokens
+                usage.latency_ms += own.latency_ms
+                usage.models |= own.models
+            log = LLM_CALLS.get()
+            if log is not None:
+                log.append({"model": next(iter(own.models), getattr(self.inner, "fast_model" if fast else "model", "?")),
+                            "input_tokens": own.input_tokens, "output_tokens": own.output_tokens,
+                            "latency_ms": int((time.perf_counter() - start) * 1000),
+                            **({"error": error} if error else {})})
 
 
 class LLMProvider(Protocol):
@@ -179,4 +216,5 @@ def get_llm() -> LLMProvider:
             _provider = AnthropicProvider(s.llm_model, s.llm_fast_model, s.anthropic_api_key)
         else:
             raise ValueError(f"Unsupported LLM_PROVIDER: {s.llm_provider}")
+        _provider = RecordedProvider(_provider)
     return _provider

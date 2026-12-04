@@ -1,0 +1,71 @@
+"""Offline path: in-memory retriever, per-step trace, CLI-free graph runs and the hand-written tool loop."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["OPENAI_BASE_URL"] = ""
+
+from agent import raw_loop
+from agent.graph import build_graph
+from agent.tools.local_retriever import LocalRetriever
+from app.core.auth import DEV_USERS
+
+DATA = Path(__file__).resolve().parents[2] / "data"
+ENGINEER, HR_DEV = DEV_USERS["engineer@northwind.example"], DEV_USERS["hr.dev@northwind.example"]
+
+
+@pytest.fixture(scope="module")
+def local():
+    return LocalRetriever(DATA)
+
+
+def test_local_retriever_respects_access_and_ranks_current_policy_first(local):
+    hits = local.search_policies("How many days per week can I work from home?", ENGINEER)
+    assert hits[0]["citation"]["path"] == "policies/work_from_home_policy_v2.md"
+    assert not local.search_code("retry backoff redis", HR_DEV, ["project-a"])
+    assert all(h["citation"]["project"] == "project-c" for h in local.search_code("email", HR_DEV))
+    assert not any(c["citation"]["path"].endswith("/.env") for c in local.chunks)  # secret file never loaded
+
+
+def test_local_retriever_serves_system_cards(local):
+    hits = local.search_cards("where is delivery status stored restart", ENGINEER)
+    assert hits and hits[0]["citation"]["doc_type"] == "system_card"
+    assert hits[0]["citation"]["card_state"] == "current"
+
+
+def test_every_step_is_timed_in_the_trace(local):
+    out = build_graph(local).invoke({"query": "How many days per week can I work from home?", "access": ENGINEER,
+                                     "requested_project": None, "trace": []})
+    assert out["intent"] == "POLICY_SEARCH"
+    assert all("ms" in t for t in out["trace"])
+    assert [t["node"] for t in out["trace"]][:3] == ["understand_query", "classify_intent", "check_permissions"]
+
+
+def test_ambiguous_question_asks_back(local):
+    out = build_graph(local).invoke({"query": "Do we have the notification thing?", "access": ENGINEER,
+                                     "requested_project": None, "trace": []})
+    assert out["clarification_required"] and out["intent"] == "CLARIFICATION"
+
+
+def test_raw_loop_runs_tools_and_stops(local):
+    out = raw_loop.run("Show me the retry code in Project A", ENGINEER, local, use_llm=False)
+    tools = [s["step"]["tool"] for s in out["steps"]]
+    assert tools == ["search_project_docs", "search_code", "answer"] and out["stopped"] == "answer"
+    assert out["cited"] and all(c in out["sources"] for c in out["cited"])
+
+
+def test_raw_loop_respects_max_steps(local, monkeypatch):
+    monkeypatch.setattr(raw_loop, "scripted_policy",
+                        lambda q, h: raw_loop.Step(thought="keep looking", tool="search_code", query="retry"))
+    out = raw_loop.run("anything", ENGINEER, local, use_llm=False, max_steps=3)
+    assert out["stopped"] == "max_steps" and len(out["steps"]) == 3
+
+
+def test_tool_inputs_are_checked_against_their_schema():
+    assert raw_loop.validate_input(raw_loop.Step(thought="", tool="search_code")) == "search_code needs 'query'"
+    assert raw_loop.validate_input(raw_loop.Step(thought="", tool="read_file", path="a.py")) is None
+    assert set(raw_loop.TOOLS) == {"search_policies", "search_project_docs", "search_code", "read_file", "answer"}

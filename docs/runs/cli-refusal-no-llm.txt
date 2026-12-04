@@ -1,0 +1,12 @@
+Question: Show me the retry implementation in Project A's notification-service repository.
+User: hr.dev@northwind.example · intent TECHNICAL_KNOWLEDGE · no model (keyword baseline + rules) · local index
+
+You don't have access to project-a, so I can't search it. Ask the project owner for access, or rephrase for a project you can read. 
+
+Trace
+  step                           ms  model calls   tokens in/out  details
+  understand_query                0                               {"source": "keyword_baseline", "intent": "TECHNICAL_KNOWLEDGE"}
+  classify_intent                 0                               {"intent": "TECHNICAL_KNOWLEDGE"}
+  check_permissions              64                               {"authorized": ["project-c"], "denied": ["project-a"], "unresolved": [
+  ask_clarification               0                               
+  total                          70                             

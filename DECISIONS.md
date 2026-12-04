@@ -1,0 +1,103 @@
+# Decisions
+
+## Framework: LangGraph (decided 2026-12-01, reviewed 2026-12-04)
+
+### What the product needs from a framework
+
+These come from the product, not from the framework catalogue:
+
+1. **A fixed, auditable path.** Every answer must be explainable step by step: which permission check ran,
+   what was retrieved, why a reuse suggestion got its confidence label. Code, not the model, decides
+   whether a user may see a project and whether a citation is real.
+2. **Branching by question type.** A policy question, a "how was it built" question and a reuse request
+   need different steps.
+3. **Pause for a person, resume later.** A reuse recommendation waits for the owner of the code to
+   approve it. That can take hours, and the run must survive an API restart.
+4. **A live trace.** The UI streams each step as it finishes ("How I got this").
+5. **Few model calls.** Two per question keeps a policy answer near 10 s.
+
+### Shortlist
+
+| Option | Fit for the needs above | Main risk for this product |
+|---|---|---|
+| **LangGraph** | (1) explicit graph; (2) conditional edges; (3) `interrupt()` + Postgres checkpointer; (4) `stream_mode="updates"`; (5) we choose where the model is called | Learning its state and reducer rules; more structure than a small project needs |
+| **Hand-written loop** (no framework) | (1)/(2) plain `if`s; (4) easy to emit; (5) full control | (3) pause and resume means building our own state store, thread ids and resume logic |
+| **CrewAI** (role-based multi-agent) | Natural for "researcher + reviewer" stories | Agents choosing each other's steps works against (1) and (5): more calls, less predictable, harder to prove that permission checks always run |
+
+Considered and not shortlisted: the OpenAI Agents SDK and Google ADK. They are both model-led tool loops,
+much like the hand-written one, and they tie the loop to one vendor's API. We call Claude through a
+gateway, and the Week 3 plan swaps models.
+
+### Spikes
+
+**Spike 1: LangGraph.** The product is built on it: [backend/agent/graph.py](backend/agent/graph.py),
+15 nodes.
+- Easy:
+  - conditional routing by intent;
+  - state merged by reducers (the `trace` list accumulates across nodes);
+  - streaming node updates to the UI;
+  - `interrupt()` with a Postgres checkpointer for the owner review. The graph change was one node and
+    two conditional edges, and paused runs survive a restart. The API and data around it (who may decide,
+    recording decisions) were the bigger part.
+- Got in the way:
+  - Every node must return a partial state dict, and a typo in a key fails silently.
+  - A node that calls `interrupt()` needs a checkpointer, so tests and evals compile the graph without
+    that node. That makes two graph shapes to reason about.
+  - Contextvars and per-node timing needed a small wrapper (`traced` in graph.py), because LangGraph has no
+    per-node usage hook of its own.
+  - The streamed `__interrupt__` update has a different shape from the other updates.
+
+**Spike 2: hand-written loop.**
+- Code: [backend/agent/raw_loop.py](backend/agent/raw_loop.py). The model picks a tool each turn from
+  declared schemas (`search_policies`, `search_project_docs`, `search_code`, `read_file`, `answer`), the
+  loop runs the tool and appends the result, and it stops at `MAX_STEPS = 6`.
+- Run it: `uv run python -m agent.raw_loop "..."`, or with `--no-llm` for a scripted stand-in model.
+- What was tedious to hand-roll:
+  - **Tool dispatch and schemas twice.** The tool list is written once for the prompt and once as the
+    `Step` model the reply is parsed into, and the two must agree.
+  - **The transcript.** Appending each call and its result to the prompt by hand, and trimming results so
+    the context does not grow without limit.
+  - **Citation ids across turns.** Numbering sources S1… across the whole run and dropping ids the model
+    made up.
+  - **Stopping.** Max steps, plus "answer if two searches found nothing", written as prompt text the model
+    may ignore.
+  - **Observability.** Per-step timing and tokens are hand-collected in a list.
+  - **Pause and resume.** Not attempted. It would need its own state store, which is exactly what the
+    LangGraph checkpointer provides.
+- What it showed:
+  - On "Where does the notification service store delivery status?" the model chose one search and
+    answered well in 2 steps (about 13 s).
+  - But the model, not code, decides whether to look at the code at all. For our trust rules (README ≠
+    proof, permission checks always run) that is the wrong default.
+
+### Decision
+
+**LangGraph**, as one graph with the model called in only three nodes (understand, compare, answer).
+Routing, permissions, evidence checks and confidence labels are plain code. The hand-written loop stays in
+the repository as the reference and comparison.
+
+Where a model-led loop is the right tool, we use one: writing a system card means exploring an unknown
+repository, so the [`/capture-system` skill](skills/capture-system/SKILL.md) runs as a Claude Code agent
+choosing its own reads, and `card.py` checks every claim it writes.
+
+### Reflection (2026-12-04)
+
+- **What LangGraph made easy:**
+  - The owner-review gate. Adding pause and resume was a node, a conditional edge and a checkpointer.
+  - The live trace in the UI.
+  - Adding steps without rewriting the flow. Card-first retrieval was a change inside one node.
+- **What it got in the way of:**
+  - Testing two graph shapes (with and without the checkpointer).
+  - Per-node timing and token counts needed our own wrapper.
+  - The framework adds nothing to the parts that matter most for trust (citation checks, evidence types,
+    access filters). Those are ordinary Python and would be the same without it.
+- **Would we choose it again?** Yes, for the pause and resume alone. If the product had no human approval
+  step, the hand-written loop with code-driven routing would have been enough.
+
+## Other decisions
+
+- Week 1 reuse decisions (unit of reuse, feature record, junk filter, answer key, confidence bands, pilot
+  pair): [docs/PLAN.md](docs/PLAN.md) and the feature catalog code.
+- System cards (white-box capture): [docs/system-card/SPEC.md](docs/system-card/SPEC.md).
+- LangSmith not used: traces stay in our own UI, because sending prompts and company data to an external
+  tracing service needs approval.

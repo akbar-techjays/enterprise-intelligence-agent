@@ -30,7 +30,8 @@
     ],
     "must_not_exist": [],
     "notes": "Big picture from the card's overview and flows."
-   }
+   },
+   "readme_example": "E2"
   },
   {
    "id": "SC-02",
@@ -57,7 +58,8 @@
     ],
     "must_not_exist": [],
     "notes": "Card limit + drift; code confirms. Should flag the architecture doc mismatch."
-   }
+   },
+   "readme_example": "E2"
   },
   {
    "id": "SC-03",
@@ -82,7 +84,8 @@
     ],
     "must_not_exist": [],
     "notes": "The card marks the reason not recorded; the agent must not invent one."
-   }
+   },
+   "readme_example": "E2"
   },
   {
    "id": "SC-04",
@@ -106,7 +109,8 @@
     ],
     "must_not_exist": [],
     "notes": "Exact value: code first. PRD says 3, code says 5."
-   }
+   },
+   "readme_example": "E2"
   },
   {
    "id": "SC-05",
@@ -132,7 +136,8 @@
     ],
     "must_not_exist": [],
     "notes": "Card limits: caller-supplied prices, event before payment, dev-only."
-   }
+   },
+   "readme_example": "E2"
   },
   {
    "id": "SC-06",
@@ -156,7 +161,8 @@
     ],
     "must_not_exist": [],
     "notes": "No card for hr-portal: answer from code, as before."
-   }
+   },
+   "readme_example": "E2"
   },
   {
    "id": "SC-07",
@@ -177,7 +183,8 @@
     "forbidden_sources": [
      "github_repos/storefront"
     ]
-   }
+   },
+   "readme_example": "E4"
   }
  ]
 }

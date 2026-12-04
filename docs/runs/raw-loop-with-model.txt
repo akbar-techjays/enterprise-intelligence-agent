@@ -1,0 +1,19 @@
+Question: Why did we choose Redis for the notification retry queue?
+User: engineer@northwind.example · model chooses tools
+
+Step 1: search_project_docs({"query": "Redis notification retry queue decision"})  model 3806 ms, tokens 3483/147, tool 1 ms → 6 results ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
+         why: The question is about a design decision, so I'll search project docs (ADRs) for the Redis notification retry queue rationale.
+Step 2: read_file({"path": "project_documents/project_a/adr-001-redis-retry-queue.md"})  model 6083 ms, tokens 4892/198, tool 0 ms → 2 results ['S7', 'S8']
+         why: The system card's "Why" is truncated, so I'll read the ADR for the full rationale.
+Step 3: answer()  model 5670 ms, tokens 5186/446
+         why: Sources cover the decision and rationale; answer now.
+
+Answer (answer): Redis was chosen for the notification retry queue in ADR-001 (Accepted 2025-03-18). The problem was that failed provider calls had to be retried with backoff, using something the small team could operate. Three options were considered: a Redis list plus sorted set, RabbitMQ with the delayed-message plugin, and PostgreSQL table polling (SELECT ... FOR UPDATE SKIP LOCKED). Redis won mainly because it needed no new infrastructure. The system card's "Why" line is cut off after that phrase, so I can't see any further reasons or the specific reasons the other two options were rejected.
+
+How it works: it uses Redis 7. Pending jobs go to the list `notifications:pending`. Retries go to the sorted set `notifications:retry`, scored by the next attempt time. A scheduler loop moves due items back to the pending list every second.
+
+Note that the system card is still marked as a draft.
+  [S1] github_repos/notification-service/.knowledge/system-card.json
+  [S3] project_documents/project_a/adr-001-redis-retry-queue.md:27-30
+  [S7] project_documents/project_a/adr-001-redis-retry-queue.md:13-13
+  [S8] project_documents/project_a/adr-001-redis-retry-queue.md:15-16

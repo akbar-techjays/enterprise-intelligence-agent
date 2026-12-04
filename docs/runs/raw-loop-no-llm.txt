@@ -1,0 +1,15 @@
+Question: Show me the retry code in Project A
+User: engineer@northwind.example · scripted (no model)
+
+Step 1: search_project_docs({"query": "Show me the retry code in Project A"})  model 0 ms, tokens -, tool 0 ms → 6 results ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
+         why: Start with the documents.
+Step 2: search_code({"query": "Show me the retry code in Project A"})  model 0 ms, tokens -, tool 0 ms → 4 results ['S7', 'S8', 'S9', 'S10']
+         why: Check the code too.
+Step 3: answer()  model 0 ms, tokens -
+         why: Enough evidence; answer with the sources found.
+
+Answer (answer): Relevant sources: S1, S2, S3, S4
+  [S1] github_repos/notification-service/.knowledge/system-card.json
+  [S2] github_repos/notification-service/.knowledge/system-card.json
+  [S3] project_documents/project_a/adr-001-redis-retry-queue.md:13-13
+  [S4] project_documents/project_a/adr-001-redis-retry-queue.md:15-16

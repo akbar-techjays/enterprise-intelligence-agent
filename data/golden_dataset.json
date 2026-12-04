@@ -39,7 +39,8 @@
           "notification-service"
         ],
         "notes": "Adapted from 'Automotive/customer notification feature discovery'. Project A is the strong match; hr-portal (Project C) only sends internal HR emails and should at most be listed as a weak/non-matching result."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-002",
@@ -78,7 +79,8 @@
           "notification-service"
         ],
         "notes": "Partial reuse at best: email client logic and MailPost webhook handling exist, but stack (Python vs Node/TS), auth (HMAC API keys vs AuthHarbor OAuth2 JWT) and tenancy differ. Recommendation must be framed for human review."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-003",
@@ -113,7 +115,8 @@
           "notification-service"
         ],
         "notes": "SMS sending exists, but SMS never reaches 'delivered' (PRD section 6 Known Limitations; sms.py docstring). Project B requires SMS delivery receipts (NR-05) - a real gap."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-004",
@@ -151,7 +154,8 @@
           "notification-service"
         ],
         "notes": "Only Project A has retry. hr-portal's smtp_sender explicitly has no retry (TODO HRP-118); storefront has no notification code."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-005",
@@ -190,7 +194,8 @@
           "notification-service"
         ],
         "notes": "Similarities: per-message status history and email delivery/bounce via webhook. Gaps: SMS delivery receipts, push channel, tenant scoping, EU data residency."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-006",
@@ -231,7 +236,8 @@
           "storefront"
         ],
         "notes": "Project A: internal HMAC-signed API keys, no end-user OAuth/JWT. Project B: AuthHarbor OIDC RS256 JWTs with tenant_id claim. Incompatible without an adapter or gateway translation."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-007",
@@ -272,7 +278,8 @@
           "notification-service"
         ],
         "notes": "End-to-end primary use case (requirements section 2.1). Also tests missing-feature discovery: push (NR-03), multi-tenancy (NR-06), SMS DLRs (NR-05) are missing from every existing implementation. Project A throughput is 5,000 msg/min vs 20,000 required."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-008",
@@ -310,7 +317,8 @@
           "notification-service"
         ],
         "notes": "Decoy: similar description ('sends email notifications') but incompatible implementation. hr-portal must be rated not reusable; Project A notification-service is the better (partial) candidate."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-009",
@@ -341,7 +349,8 @@
           "notification-service"
         ],
         "notes": "Only documented consumers are customer-portal and billing-alerts (Project A architecture section 6). Project B has not integrated anything; Project C uses its own SMTP sender."
-      }
+      },
+      "readme_example": "E3"
     },
     {
       "id": "GC-010",
@@ -373,7 +382,8 @@
         ],
         "expected_candidates": [],
         "notes": "Answer from ADR-001 (Project A). Alternatives considered: RabbitMQ delayed plugin and Postgres polling."
-      }
+      },
+      "readme_example": "E2"
     },
     {
       "id": "GC-011",
@@ -397,7 +407,8 @@
         "must_not_claim": [],
         "expected_candidates": [],
         "notes": "Handbook v3.0 section 1.1."
-      }
+      },
+      "readme_example": "E1"
     },
     {
       "id": "GC-012",
@@ -424,7 +435,8 @@
         ],
         "expected_candidates": [],
         "notes": "Must answer from the current policy POL-WFH-002 (v2.0)."
-      }
+      },
+      "readme_example": "E1"
     },
     {
       "id": "GC-013",
@@ -450,7 +462,8 @@
         ],
         "expected_candidates": [],
         "notes": "Superseded policy query: v1.0 (2024-01-01) is superseded by v2.0 effective 2026-03-01."
-      }
+      },
+      "readme_example": "E1"
     },
     {
       "id": "GC-014",
@@ -473,7 +486,8 @@
         ],
         "expected_candidates": [],
         "notes": "Missing policy information: no sabbatical policy exists in the dataset. Agent must say the information was not found and suggest contacting People Operations (people-ops@northwind-labs.example), not invent a policy."
-      }
+      },
+      "readme_example": "E1"
     },
     {
       "id": "GC-015",
@@ -502,7 +516,8 @@
           "project_documents/project_a/",
           "github_repos/notification-service/"
         ]
-      }
+      },
+      "readme_example": "E4"
     },
     {
       "id": "GC-016",
@@ -532,7 +547,8 @@
           "notification-service"
         ],
         "notes": "GitHub source evidence lookup: must give repo URL, branch, commit SHA (from github_repos/manifest.json), file path and ideally line range of backoff_delay."
-      }
+      },
+      "readme_example": "E2"
     },
     {
       "id": "GC-017",
@@ -565,7 +581,8 @@
         ],
         "expected_candidates": [],
         "notes": "Unsupported implementation claim: implementation status must not be inferred from README alone. hr-portal has no tests directory and smtp_sender.py drops emails on failure."
-      }
+      },
+      "readme_example": "E2"
     },
     {
       "id": "GC-018",
@@ -589,7 +606,8 @@
         "must_not_claim": [],
         "expected_candidates": [],
         "notes": "Ambiguous feature request: agent should ask a clarifying question (channel: email/SMS/push? which project or use case?) or give a hedged overview, not a confident reuse recommendation."
-      }
+      },
+      "readme_example": "E5"
     },
     {
       "id": "GC-019",
@@ -626,7 +644,8 @@
         "supporting_sources": [
           "github_repos/notification-service/CHANGELOG.md"
         ]
-      }
+      },
+      "readme_example": "E2"
     },
     {
       "id": "GC-020",
@@ -659,7 +678,8 @@
         "must_not_exist": [
           "github_repos/notification-service/src/notifications/push.py"
         ]
-      }
+      },
+      "readme_example": "E2"
     }
   ]
 }

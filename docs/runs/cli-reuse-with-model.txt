@@ -1,0 +1,95 @@
+Question: Can Project B reuse Project A's email integration for its order notifications?
+User: engineer@northwind.example · intent REUSE_ANALYSIS · model · local index
+
+Requirement: Project B needs a notification service for order events (order.paid, shipped, delivered, cancelled) covering email (NR-01), SMS (NR-02), mobile push via PushBeam (NR-03), retry with backoff (NR-04), delivery tracking on all channels including SMS receipts (NR-05), per-tenant templates, branding and sender identity (NR-06), and consuming EventStream events (NR-07). The question is whether Project B can reuse Project A's email integration.
+
+Verdict: Reuse with gaps (project-a)
+
+1. project-a — Api, Email, Seed Templates, Send Demo, Sms, Templates, Tracking, Worker
+   Confidence: Reuse with gaps
+   Recommendation: Reuse and extend (evidence: tests_found, match score 1.00)
+   Capabilities: email=tests_found
+   Why: Project A has code evidence for the core of NR-01, NR-02 and NR-04: queued email and SMS sending, retry on transient failure, and status tracking. Email has test evidence. It lacks or leaves unverified push (removed), per-tenant branding and sender identity, EventStream consumption, SMS receipt tracking and backoff. So the email integration is a reasonable base to extend, not reuse as is. Compatibility with Project B's tenancy and stack is not verified.
+   Similar:
+     - Project A has a queue-driven notification service (FastAPI API plus a worker) that sends email through a MailPost client and SMS through a TextRelay client. This matches NR-01 and NR-02 in behaviour. [S10, S12, S2]
+     - The worker records sent on success. A transient failure schedules a retry through retry.py, and a permanent failure or exhausted retries records failed. This is the retry shape NR-04 needs. Backoff itself is not shown in the excerpts. [S12, S2]
+     - A DeliveryTracker with Status and IllegalTransition exists, and the demo follows a message's status to delivered. This is a basis for NR-05 tracking, at least for email. [S10, S8, S2]
+     - A TemplateStore publishes versioned templates. An order_shipped email template is seeded and a test queues an email with it, which is close to Project B's order.shipped event. [S6, S7, S11, S1]
+     - Email capability evidence is tests_found, and test_api.py posts to /v1/notifications and expects 202 with a message_id. This is test evidence only, not a production claim. [S11]
+     - Feature records list modules (Email, Templates, Tracking, Worker, Api) with reuse_type import and verified locations. The Email record exposes TransientSendError at email.py:13-14, so the reusable unit is the module imported as a library. The service could also be called over its signed HTTP endpoint, but that reuse_type is not recorded. [S12, S10, S8, S9]
+   Gaps:
+     - NR-03 mobile push is missing. Project A removed its experimental push module and PushBeam client in 2.0.0, and push was never enabled in production. [S2, S13]
+     - NR-06 per-tenant templates, branding and sender identity is not verified. The excerpts show a flat TemplateStore with no tenant concept, and the architecture requires a tenant_id claim and per-merchant sender domain and SMS sender ID. Project A authenticates with an API key id and HMAC signature, not a tenant claim. [S2, S5, S6, S9]
+     - NR-07 consuming order events from EventStream is not verified. Project A is shown receiving requests over HTTP and a Redis queue, with no EventStream consumer. [S2, S10, S11]
+     - NR-05 tracking of SMS delivery receipts is not verified. Tracking code exists, but no receipt or webhook handling for SMS is shown. The changelog mentions only MailPost webhook signature verification. [S2, S13, S10]
+     - NR-04 exponential backoff is not verified, because retry.py was not provided. Only the scheduling of retries is visible. [S2, S12]
+     - The Project B system card says it is unknown whether notifications will be built in Storefront or a separate service. Where Project A's service would sit is therefore undecided. [S3]
+   Risks:
+     - Project A's templates are seeded for launch and load into a local TemplateStore. Persistence and multi-tenant isolation are not verified. The seed script is described as one-off and for manual testing. [S6, S7]
+     - Project A depends on Redis for the queue and on the MailPost and TextRelay providers. Project B would inherit these dependencies and its contracts. Neither project's source shows that Project B's infrastructure fits them. [S10, S12]
+     - Project B's Storefront is not deployable yet, and its events stay in memory in dev mode. Integration testing against real EventStream events is not possible today. [S4]
+     - The requirement document is version 0.9, so scope may still change. [S1]
+   Open questions:
+     - Will Project B accept Project A's signed API-key (HMAC) auth, or does it need tenant_id-claim auth as in its architecture?
+     - Can MailPost send from per-merchant sender domains, and can TextRelay use per-merchant sender IDs?
+     - Does TemplateStore support tenant-scoped templates and branding, and is it persistent?
+     - Which template variables and event payloads map to order.paid, order.shipped, order.delivered and order.cancelled?
+     - Is Project A deployed as a shared service (call_endpoint) or imported as a library, and who owns it?
+     - Does Project B's runtime allow Python and Redis, given that Storefront is TypeScript/Node.js?
+     - Who builds the EventStream consumer, and where does it live?
+     - Is retry backoff implemented and configurable? Does MailPost or TextRelay give delivery receipts?
+
+2. project-c — App, Smtp Sender, Workflow
+   Confidence: Might be related, check it — The comparison does not recommend reusing the code.
+   Recommendation: Reuse the design pattern, not the code (evidence: implementation_found, match score 0.90)
+   Capabilities: email=implementation_found
+   Why: Project C's email sender is a minimal single-attempt SMTP call with no retry, tracking, templates or tenancy. It does not meet the requirement beyond basic email. At most it is a simple pattern reference. Project A is the stronger candidate.
+   Similar:
+     - Project C has working code that sends plain-text email over SMTP through send_email, with the SMTP host and port set by environment variables. This covers basic NR-01 behaviour only. [S16, S17, S2]
+   Gaps:
+     - There is no retry. The code attempts once, drops the email on failure and has a TODO for retry. NR-04 is not met. [S16, S17, S2]
+     - There is no queue and no delivery tracking. NR-05 is not met. [S16, S2]
+     - There is no SMS, push, templates, per-tenant branding or sender identity. The from address is a fixed constant. NR-02, NR-03 and NR-06 are not met. [S17, S16, S2]
+     - No EventStream consumption is shown. Emails are sent inline from an onboarding workflow. NR-07 is not met. [S19, S2]
+   Risks:
+     - Email failures are ignored and the workflow advances anyway, so silent loss of order notifications would be likely if this were reused. [S19, S17]
+     - The sender is synchronous with a 10-second timeout, so it would block the caller. State is in-memory and demo only. [S17, S14]
+   Open questions:
+     - Does Project B's environment have access to the corporate SMTP relay, or does it use a different provider? The relay choice is recorded in project_c ADR-001, which is not provided.
+     - Could a Python sender be used from a TypeScript/Node.js service?
+
+Status: draft, waiting for review by the owner of project-a. Nothing here is approved for reuse yet.
+
+Sources:
+[S1] project_documents/project_b/notification_requirement.md § Notification Service Requirement (Project B) > 1. Requirement (lines 17-22) — v0.9, effective 2026-10-20
+[S2] project_documents/project_b/notification_requirement.md § Notification Service Requirement (Project B) > 2. Capabilities Requested (lines 24-34) — v0.9, effective 2026-10-20
+[S3] github_repos/storefront/.knowledge/system-card.json § Open questions
+[S4] github_repos/storefront/.knowledge/system-card.json § Limits and security
+[S5] project_documents/project_b/architecture.md § E-commerce Platform — Architecture > 4. Tenancy (lines 36-38) — v1.0, effective 2026-07-01
+[S6] github_repos/notification-service/scripts/seed_templates.py § module (lines 1-7)
+[S7] github_repos/notification-service/scripts/seed_templates.py § main (lines 10-18)
+[S8] github_repos/notification-service/scripts/send_demo.py § module (lines 1-15)
+[S9] github_repos/notification-service/scripts/send_demo.py § headers (lines 18-20)
+[S10] github_repos/notification-service/src/notifications/api.py § module (lines 1-36)
+[S11] github_repos/notification-service/tests/test_api.py § queue_one (lines 33-38)
+[S12] github_repos/notification-service/src/notifications/worker.py § module (lines 1-22)
+[S13] github_repos/notification-service/CHANGELOG.md § Changelog > 2.0.0 — 2025-06-12 (lines 17-20)
+[S14] github_repos/hr-portal/src/app.py § module (lines 1-60)
+[S16] github_repos/hr-portal/src/mailer/smtp_sender.py § module (lines 1-16)
+[S17] github_repos/hr-portal/src/mailer/smtp_sender.py § send_email (lines 19-33)
+[S19] github_repos/hr-portal/src/onboarding/workflow.py § Onboarding (lines 21-42) 
+
+Trace
+  step                           ms  model calls   tokens in/out  details
+  understand_query             4888            1        3408/452  {"source": "llm", "intent": "REUSE_ANALYSIS"}
+  classify_intent                 0                               {"intent": "REUSE_ANALYSIS"}
+  check_permissions              68                               {"authorized": ["project-a", "project-b", "project-c"], "denied": [], 
+  retrieve_projects               6                               {"cards": 4, "docs": 8, "features": 14}
+  search_github                   0                               {"hits": 8, "extra_docs": 0}
+  match_features                  0                               {"candidates": 2}
+  compare_implementations     44997            1      26267/6417  {"source": "llm", "results": 2, "sources": 19, "dropped_unsupported_po
+  verify_evidence                 0                               {"evidence": 26, "sufficient": true}
+  generate_recommendation         0                               {"candidates": 2, "guards_applied": 0, "verdict": "high"}
+  human_review                    0                               {"status": "pending", "reviewer": "owner of project-a", "round": 1}
+  format_response                 0                               
+  total                       49973            2      29675/6869
