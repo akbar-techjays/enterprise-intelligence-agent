@@ -53,3 +53,35 @@ def normalize_capabilities(values: list[str]) -> list[str]:
         else:
             out |= detect_capabilities(v.replace("_", " "))
     return sorted(out)
+
+
+# --------------------------------------------------------------------------- per-repo tags
+# The vocabulary above was written for the synthetic notification domain. A real repository has its own
+# words (slack, pagerduty, incident, jira). The catalog may add short single-word tags to a feature; code
+# keeps a tag only if the feature's code contains that word. A tag in a request counts only when the
+# catalog actually has it, so words the catalog never uses change nothing.
+
+TAG_STOPWORDS = {
+    "the", "and", "for", "with", "from", "into", "that", "this", "our", "new", "via", "using", "based", "each",
+    "service", "services", "system", "support", "feature", "features", "api", "apis", "data", "integration",
+    "management", "handling", "app", "application", "module", "code", "send", "sending", "get", "set", "update",
+    "updates", "create", "list", "user", "users", "request", "requests", "response", "function", "class",
+    # generic nouns that would tie unrelated features together
+    "status", "message", "messages", "order", "orders", "event", "events", "job", "jobs", "worker", "item", "items",
+    "record", "records", "object", "model", "models", "handler", "helper", "util", "utils", "config", "settings",
+    "error", "errors", "client", "server", "endpoint", "endpoints", "route", "routes", "mobile", "apps", "web",
+}
+_WORD = re.compile(r"[a-z][a-z0-9]{2,29}")
+
+
+def tag_words(values: list[str]) -> set[str]:
+    """Candidate tag words in free text: lowercase words of 3+ letters that are not stopwords or core terms."""
+    words = {w for v in values for w in _WORD.findall(v.lower().replace("_", " "))}
+    # A word the shared vocabulary already covers (template, jwt, redis, smtp) stays a capability, not a tag.
+    return {w for w in words - TAG_STOPWORDS if not detect_capabilities(w) and not w.startswith("notif")}
+
+
+def code_mentions(word: str, text: str) -> bool:
+    """The word appears in code, also inside identifiers (dispatch_pagerduty, SlackClient)."""
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", text).lower()
+    return re.search(rf"(?<![a-z]){re.escape(word.lower())}(?![a-z])", words) is not None

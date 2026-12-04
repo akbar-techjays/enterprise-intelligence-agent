@@ -66,6 +66,12 @@ def test_secret_files_and_values_are_excluded():
     assert not contains_secret("MAILPOST_API_KEY=<your-mailpost-api-key>")
     assert not contains_secret("const token = authorization.slice(7);")
     assert not contains_secret('TOKEN = os.getenv("TOKEN")')
+    # Real-repo false positives (Netflix Dispatch stress test): variables, numbers and placeholders are not secrets.
+    assert not contains_secret("        password=password,", code=True)
+    assert not contains_secret("default_max_tokens = 128000", code=True)
+    assert not contains_secret('WebClient(token="your_slack_bot_token")', code=True)
+    assert contains_secret('API_KEY = "sk9f8a7d6s5a4d3f2g1h0j"', code=True)
+    assert contains_secret('stripe_secret: "sk_live_51Hx2abcdefGHIJ"')
     paths = {f.rel_path for f in discover(DATA)}
     assert "github_repos/notification-service/.env" in paths  # discovered, then refused by the pipeline
     env = next(f for f in discover(DATA) if f.rel_path.endswith("notification-service/.env"))

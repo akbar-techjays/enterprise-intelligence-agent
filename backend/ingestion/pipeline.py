@@ -20,6 +20,7 @@ from sqlalchemy import Connection, text
 
 from ingestion.embeddings import embed_passages, to_pgvector
 from ingestion.parsers import (
+    CODE_SUFFIXES,
     SUPPORTED_SUFFIXES,
     classify_doc_type,
     contains_secret,
@@ -188,7 +189,7 @@ def ingest(conn: Connection, data_dir: Path, org_id: str) -> IngestReport:
         binary = sf.abs_path.suffix.lower() in {".pdf", ".docx"}
         raw = sf.abs_path.read_bytes()
         text_content = None if binary else raw.decode("utf-8", errors="replace")
-        if text_content is not None and contains_secret(text_content):
+        if text_content is not None and contains_secret(text_content, code=sf.abs_path.suffix.lower() in CODE_SUFFIXES):
             report.skipped_secret.append(sf.rel_path)
             log.warning("secret-like value found, not indexed: %s", sf.rel_path)
             continue

@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from agent.capabilities import normalize_capabilities
+from agent.capabilities import normalize_capabilities, tag_words
 from agent.confidence import BAND_ORDER, band_for, verdict
 from agent.llm import LLMRefusal, get_llm, llm_available
 from agent.prompts import COMPARE_SYSTEM
@@ -55,8 +55,13 @@ def _etype(source: dict) -> str | None:
 def match_features(state: EnterpriseAgentState) -> dict:
     """Group catalog features + retrieved hits by project; evidence status per wanted capability."""
     requesting = state.get("requested_project")
-    asked = state.get("entities", {}).get("capabilities", [])
+    entities = state.get("entities", {})
+    asked = entities.get("capabilities", [])
     known = set(normalize_capabilities(asked))
+    # Per-repo tags (slack, pagerduty): a word in the request counts only if the retrieved catalog has it.
+    catalog_tags = {cap for f in state.get("related_features", []) if f.get("project") != requesting
+                    for cap in f.get("capabilities", [])}
+    known |= tag_words([*asked, *entities.get("technologies", [])]) & catalog_tags
     # The request names capabilities, but none is in the catalog vocabulary (e.g. "pdf generation"):
     # nothing can be shown to overlap, so every candidate scores 0 instead of matching on whatever it has.
     outside_vocabulary = bool(asked) and not known
@@ -104,7 +109,8 @@ def match_features(state: EnterpriseAgentState) -> dict:
                 # Feature records that overlap the request, most capability overlap first.
                 "features": sorted(
                     c["records"].values(),
-                    key=lambda r: (-len(set(r["capabilities"]) & caps), r["location"] is None, r["name"]),
+                    key=lambda r: (-len(set(r["capabilities"]) & caps), r["location"] is None,
+                                   -(r.get("similarity") or 0), r["name"]),
                 ),
             }
         )

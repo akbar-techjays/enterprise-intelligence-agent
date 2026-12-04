@@ -37,7 +37,7 @@ class FixtureRetriever:
     def search_code(self, query, access, projects=None, k=8):
         return []
 
-    def find_features(self, capabilities, access, exclude_project=None):
+    def find_features(self, capabilities, access, exclude_project=None, query=None, terms=None):
         return [f for f in self.FEATURES if f["project"] in access["project_ids"]]
 
 

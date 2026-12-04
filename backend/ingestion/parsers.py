@@ -43,15 +43,18 @@ def content_hash(text: str) -> str:
 
 SECRET_FILENAMES = re.compile(r"^(\.env(\..*)?|.*\.(pem|key|p12|pfx)|id_rsa.*|credentials.*\.json)$", re.IGNORECASE)
 SAFE_ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
-# High-confidence secrets only, so ordinary code (`const token = header.slice(...)`) is not dropped:
-#   - env-style line  NAME_WITH_SECRET=literal   (placeholders <...>, ${...}, {...} don't match)
-#   - a long quoted literal assigned to a secret-looking name
+# High-confidence secrets only, so ordinary code is not dropped:
+#   - env-style line  NAME_WITH_SECRET=literal   (placeholders <...>, ${...}, {...} don't match). Only outside
+#     code files: in code an unquoted value is a variable or a number (`password=password,`), not a secret.
+#   - a long quoted literal assigned to a secret-looking name, with letters and digits (or 32+ characters),
+#     that is not a placeholder ("your-slack-token")
+# Names that only mention a secret word are not secrets: max_tokens, token_url, password_length, api_key_header.
 _SECRET_NAME = r"[A-Za-z0-9_-]*(?:secret|password|passwd|api[_-]?key|token|private[_-]?key)[A-Za-z0-9_-]*"
-SECRET_VALUE = re.compile(
-    rf"""(?imx)
-    ^\s*(?:export\s+)?{_SECRET_NAME}\s*=\s*(?![<${{"'])[^\s#()]{{6,}}\s*$
-    | \b{_SECRET_NAME}\s*[:=]\s*["'](?![<$])[A-Za-z0-9_\-+/=.]{{16,}}["']"""
-)
+ENV_SECRET = re.compile(rf"(?im)^\s*(?:export\s+)?(?P<name>{_SECRET_NAME})\s*=\s*(?![<${{\"'])(?P<value>[^\s#()]{{6,}})\s*$")
+QUOTED_SECRET = re.compile(rf"""(?i)\b(?P<name>{_SECRET_NAME})\s*[:=]\s*["'](?![<$])(?P<value>[A-Za-z0-9_\-+/=.]{{16,}})["']""")
+NOT_SECRET_NAME = re.compile(
+    r"max|min|count|length|limit|expir|ttl|url|uri|name|field|type|header|prefix|path|format|tokens$|_len$", re.IGNORECASE)
+PLACEHOLDER = re.compile(r"your|example|sample|changeme|change[_-]me|placeholder|dummy|xxxx|redacted|replace", re.IGNORECASE)
 PRIVATE_KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 
 
@@ -60,8 +63,21 @@ def is_secret_file(path: Path) -> bool:
     return name not in SAFE_ENV_TEMPLATES and bool(SECRET_FILENAMES.match(name))
 
 
-def contains_secret(text: str) -> bool:
-    return bool(SECRET_VALUE.search(text) or PRIVATE_KEY_BLOCK.search(text))
+def _secret_value(name: str, value: str, quoted: bool) -> bool:
+    if NOT_SECRET_NAME.search(name) or PLACEHOLDER.search(value) or value.replace(".", "").isdigit():
+        return False
+    if quoted:
+        return len(value) >= 32 or (re.search(r"[A-Za-z]", value) is not None and re.search(r"\d", value) is not None)
+    return True
+
+
+def contains_secret(text: str, code: bool = False) -> bool:
+    """A secret-looking value in the text. `code`: the text is source code (env-style lines don't apply)."""
+    if PRIVATE_KEY_BLOCK.search(text):
+        return True
+    if not code and any(_secret_value(m["name"], m["value"], False) for m in ENV_SECRET.finditer(text)):
+        return True
+    return any(_secret_value(m["name"], m["value"], True) for m in QUOTED_SECRET.finditer(text))
 
 
 # --------------------------------------------------------------------------- front matter

@@ -17,6 +17,13 @@ decides trust is code, not model output:
     scripts and boilerplate are hidden from the LLM and dropped from evidence, and a module whose entry
     point is a small wrapper is rejected. Each exclusion is reported with its reason. Dependencies
     defined inside the project itself are dropped.
+  - a feature is stored only with a verified location: an entry point that does not resolve to real lines is
+    reported as excluded, never stored as "implementation found" without proof
+  - per-repo tags: besides the shared capability vocabulary, a feature may carry up to 3 single-word tags in the
+    repo's own words (slack, pagerduty, incident); a tag is kept only if the feature's code contains it
+  - large projects are catalogued in parts: files are grouped by directory into batches that fit one call
+    (BATCH_CHARS), batches run in parallel, and results are merged (duplicate entry points and names resolved).
+    A project that fits one call is catalogued in one call, as before.
 Without an LLM, a deterministic fallback builds one endpoint per route and one module per other code file.
 """
 
@@ -25,6 +32,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -33,8 +42,10 @@ from sqlalchemy import Connection, text
 from agent.capabilities import (
     CAPABILITY_PATTERNS,
     affirmative_text,
+    code_mentions,
     detect_capabilities,
     normalize_capabilities,
+    tag_words,
 )
 from agent.llm import LLMUsage, get_llm, llm_available
 from ingestion.embeddings import embed_passages, to_pgvector
@@ -57,10 +68,13 @@ Rules:
 - evidence_paths must be copied exactly from the file index. Never invent paths.
 - capabilities use this vocabulary only: {", ".join([*CAPABILITY_PATTERNS, "notification"])}.
 - Only list capabilities the files actually show. Do not infer capabilities from marketing words.
+- tags: up to 3 single lowercase words in the project's own terms for what the feature works with
+  (e.g. slack, pagerduty, jira, incident, invoice). Use words that appear in its code. No generic words.
 - A claim that only appears in documentation is not a feature. Every feature needs an entry point in code.
 - Leave out small helpers, data classes and enums that only support another feature, and thin wrappers
   (under {MIN_LINES} lines) around another function.
-- 1 to 12 features per project. Never give two features the same entry point.
+- 1 to 12 features per request (one part of a large project may have none). Never give two features the same
+  entry point. Prefer the entry points another team is most likely to reuse.
 
 Feature record fields (one reusable entry point per feature):
 - entry_path: the one code file a team would reuse it from, copied exactly from the index.
@@ -79,6 +93,7 @@ class ExtractedFeature(BaseModel):
     description: str
     category: str = Field(description="notification, auth, checkout, workflow, hr, ...")
     capabilities: list[str]
+    tags: list[str] = Field(default_factory=list)
     tech_stack: list[str]
     evidence_paths: list[str]
     entry_path: str | None = None
@@ -321,12 +336,95 @@ def related_docs(files: dict[str, dict], caps: list[str], paths: list[str]) -> l
     ]
 
 
+def verified_tags(feature: ExtractedFeature, files: dict[str, dict], paths: list[str]) -> list[str]:
+    """Proposed tags (single words, not core capabilities) that the feature's code actually contains."""
+    code = "\n".join(files[p]["body"] for p in paths if files[p]["evidence_type"] in CODE_EVIDENCE)
+    return sorted(w for w in tag_words(feature.tags) if code and code_mentions(w, code))[:3]
+
+
+# --------------------------------------------------------------------------- batching large projects
+
+BATCH_CHARS = 60_000  # file-index characters per catalog call (~15k tokens); our synthetic projects fit in one
+PARALLEL_CALLS = 4
+
+
+def _index_size(f: dict) -> int:
+    return min(len(f["body"]), 700) + 200
+
+
+def _split(paths: list[str], sizes: dict[str, int], depth: int, budget: int) -> list[list[str]]:
+    """Directory-first split: a directory that fits stays together, a bigger one is split by subdirectory."""
+    if len(paths) <= 1 or sum(sizes[p] for p in paths) <= budget:
+        return [paths]
+    buckets: dict[str, list[str]] = defaultdict(list)
+    for p in paths:
+        parts = p.split("/")
+        buckets["/".join(parts[: depth + 1]) if len(parts) > depth + 1 else "/".join(parts[:depth]) + "/"].append(p)
+    if len(buckets) == 1:
+        (only,) = buckets.values()
+        if all(len(p.split("/")) > depth + 1 for p in only):
+            return _split(only, sizes, depth + 1, budget)
+        out, cur, size = [], [], 0  # one flat directory bigger than a batch: cut it in path order
+        for p in only:
+            if cur and size + sizes[p] > budget:
+                out.append(cur)
+                cur, size = [], 0
+            cur.append(p)
+            size += sizes[p]
+        return [*out, cur] if cur else out
+    return [g for k in sorted(buckets) for g in _split(buckets[k], sizes, depth + 1, budget)]
+
+
+def catalog_batches(files: dict[str, dict], budget: int = BATCH_CHARS) -> list[list[str]]:
+    """Groups of paths to catalog together. One group when the project fits one call.
+
+    Otherwise code files are split by directory and neighbouring small groups are packed back together;
+    project docs are left out of the calls (related_docs attaches them to features afterwards)."""
+    paths = [p for p, f in sorted(files.items()) if not f.get("junk")]
+    sizes = {p: _index_size(files[p]) for p in paths}
+    if sum(sizes.values()) <= budget:
+        return [paths]
+    code = [p for p in paths if files[p]["repository_id"]]
+    packed: list[list[str]] = []
+    for group in _split(code, sizes, 0, budget):
+        if packed and sum(sizes[p] for p in packed[-1]) + sum(sizes[p] for p in group) <= budget:
+            packed[-1] += group
+        else:
+            packed.append(list(group))
+    return packed
+
+
+def _common_dir(paths: list[str]) -> str:
+    parts = [p.split("/")[:-1] for p in paths]
+    common = []
+    for level in zip(*parts, strict=False):
+        if len(set(level)) != 1:
+            break
+        common.append(level[0])
+    return "/".join(common) or "(several directories)"
+
+
+def _propose(slug: str, files: dict[str, dict], batch: list[str], several: bool) -> tuple[list[ExtractedFeature], LLMUsage, str | None]:
+    """One catalog call for one batch. A failed call falls back to the deterministic catalog for its files."""
+    usage = LLMUsage()
+    subset = {p: files[p] for p in batch}
+    part = f"\nPart of the project: files under {_common_dir(batch)}. Only catalog entry points in these files.\n" if several else ""
+    try:
+        catalog = get_llm().structured(system=FEATURE_SYSTEM, schema=FeatureCatalog, usage=usage,
+                                       user=f"Project: {slug}\n{part}\n<files>\n{_file_index(subset)}\n</files>")
+        return catalog.features, usage, None
+    except Exception as exc:  # noqa: BLE001 - one bad batch must not lose the whole catalog
+        log.warning("%s: catalog call failed for %s (%s); using the fallback for it", slug, _common_dir(batch), exc)
+        return _fallback(subset), usage, f"{type(exc).__name__}"
+
+
 def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) -> dict:
     use_llm = llm_available() if use_llm is None else use_llm
     usage = LLMUsage()
     summary: dict[str, list[dict]] = {}
     uncovered: dict[str, list[str]] = {}
     excluded: dict[str, list[dict]] = {}
+    batch_info: dict[str, dict] = {}
     projects = conn.execute(text("SELECT id, slug, name FROM projects WHERE organization_id=:o"), {"o": org_id}).all()
 
     for project_id, slug, project_name in projects:
@@ -342,19 +440,25 @@ def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) ->
                     f["junk"] = f"only wrappers under {MIN_LINES} lines"
         skipped = [{"file": p, "reason": f["junk"]} for p, f in sorted(files.items()) if f.get("junk")]
         if use_llm:
-            catalog = get_llm().structured(
-                system=FEATURE_SYSTEM,
-                user=f"Project: {slug}\n\n<files>\n{_file_index(files)}\n</files>",
-                schema=FeatureCatalog,
-                usage=usage,
-            )
-            proposed = catalog.features
+            batches = catalog_batches(files)
+            with ThreadPoolExecutor(max_workers=PARALLEL_CALLS) as pool:
+                several = len(batches) > 1
+                results = list(pool.map(_propose, [slug] * len(batches), [files] * len(batches), batches,
+                                        [several] * len(batches)))
+            proposed = [f for feats, _, _ in results for f in feats]
+            for _, u, _ in results:
+                usage.calls += u.calls
+                usage.input_tokens += u.input_tokens
+                usage.output_tokens += u.output_tokens
+                usage.latency_ms += u.latency_ms
+            batch_info[slug] = {"batches": len(batches), "failed": sum(1 for *_, err in results if err)}
         else:
             proposed = _fallback(files)
 
         conn.execute(text("DELETE FROM features WHERE project_id=:p"), {"p": project_id})
         summary[slug] = []
         claimed: dict[tuple, str] = {}
+        names: set[str] = set()
         endpoints: set[tuple[str, str]] = set()
         for feat in proposed:
             paths = [p for p in dict.fromkeys(feat.evidence_paths) if p in files and not files[p].get("junk")]
@@ -370,19 +474,28 @@ def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) ->
                 continue
             if rec["location"] and rec["location"]["path"] not in paths:
                 paths.append(rec["location"]["path"])
-            if feat.entry_symbol and not rec["location"]:
-                log.warning("%s/%s: entry point %s %s did not resolve; stored without a location",
-                            slug, feat.name, feat.entry_path, feat.entry_symbol)
             loc = rec["location"]
-            if loc:
-                key = (loc["path"], loc["start_line"], loc["symbol"])
-                if key in claimed:
-                    log.warning("%s/%s: same entry point as %s; skipped", slug, feat.name, claimed[key])
-                    continue
-                claimed[key] = feat.name
-                if rec["unit"] == "endpoint":
-                    endpoints.add((loc["path"], loc["symbol"]))
+            if not loc:
+                # No proof, no feature: an entry point that does not resolve to real lines is not stored.
+                log.info("%s/%s: entry point %s %s not found in code; not stored",
+                         slug, feat.name, feat.entry_path, feat.entry_symbol)
+                skipped.append({"feature": feat.name, "entry": f"{feat.entry_path} {feat.entry_symbol}",
+                                "reason": "entry point not found in code"})
+                continue
+            key = (loc["path"], loc["start_line"], loc["symbol"])
+            if key in claimed:
+                log.warning("%s/%s: same entry point as %s; skipped", slug, feat.name, claimed[key])
+                continue
+            claimed[key] = feat.name
+            if rec["unit"] == "endpoint":
+                endpoints.add((loc["path"], loc["symbol"]))
+            if feat.name in names:  # two parts of a big project chose the same name
+                feat.name = f"{feat.name} ({loc['path'].rsplit('/', 2)[-2]})"
+                if feat.name in names:
+                    feat.name = f"{feat.name} {loc['symbol']}"
+            names.add(feat.name)
             caps = _verified_capabilities(feat, files, paths)
+            caps = [*caps, *(t for t in verified_tags(feat, files, paths) if t not in caps)]
             if any(files[p]["evidence_type"] in CODE_EVIDENCE for p in paths):
                 paths += related_docs(files, caps, paths)
             status = _status_from({files[p]["evidence_type"] for p in paths})
@@ -418,7 +531,7 @@ def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) ->
                 )
             summary[slug].append({"name": feat.name, "status": status, "capabilities": caps, "evidence": len(paths),
                                   "unit": rec["unit"], "reuse_type": rec["reuse_type"], "usage": rec["usage"],
-                                  "location": f"{loc['path']}:{loc['start_line']}-{loc['end_line']}" if loc else None,
+                                  "location": f"{loc['path']}:{loc['start_line']}-{loc['end_line']}",
                                   "dependencies": rec["dependencies"]})
         if skipped:
             excluded[slug] = skipped
@@ -426,7 +539,8 @@ def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) ->
             log.warning("%s: HTTP routes with no endpoint feature: %s", slug, missing)
             uncovered[slug] = missing
 
-    return {"projects": summary, "excluded": excluded, "uncovered_routes": uncovered, "llm": use_llm, "usage": {"calls": usage.calls, "input_tokens": usage.input_tokens,
+    return {"projects": summary, "excluded": excluded, "uncovered_routes": uncovered, "llm": use_llm,
+            "batches": batch_info, "usage": {"calls": usage.calls, "input_tokens": usage.input_tokens,
                                                          "output_tokens": usage.output_tokens, "latency_ms": usage.latency_ms}}
 
 

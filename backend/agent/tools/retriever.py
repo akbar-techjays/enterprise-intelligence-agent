@@ -29,7 +29,8 @@ class KnowledgeRetriever(Protocol):
     ) -> list[dict]: ...
 
     def find_features(
-        self, capabilities: list[str], access: AccessScope, exclude_project: str | None = None
+        self, capabilities: list[str], access: AccessScope, exclude_project: str | None = None,
+        query: str | None = None, terms: list[str] | None = None,
     ) -> list[dict]: ...
 
     def read_files(self, paths: list[str], access: AccessScope, max_chunks_per_file: int = 2) -> list[dict]:
@@ -49,7 +50,7 @@ class NullRetriever:
     def search_code(self, query, access, projects=None, k=8):
         return []
 
-    def find_features(self, capabilities, access, exclude_project=None):
+    def find_features(self, capabilities, access, exclude_project=None, query=None, terms=None):
         return []
 
     def read_files(self, paths, access, max_chunks_per_file=2):

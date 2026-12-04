@@ -28,7 +28,9 @@ def make_retrieve_projects(retriever: KnowledgeRetriever):
         access = state["access"]
         projects = state.get("entities", {}).get("projects") or None
         docs = retriever.search_project_docs(_search_text(state), access, projects)
-        features = retriever.find_features(state.get("entities", {}).get("capabilities", []), access)
+        entities = state.get("entities", {})
+        features = retriever.find_features(entities.get("capabilities", []), access, query=_search_text(state),
+                                           terms=entities.get("technologies", []))
         return {
             "retrieved_documents": docs,
             "related_features": features,

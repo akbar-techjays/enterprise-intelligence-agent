@@ -14,7 +14,7 @@ from collections import defaultdict
 
 from sqlalchemy import Engine, text
 
-from agent.capabilities import normalize_capabilities
+from agent.capabilities import normalize_capabilities, tag_words
 from agent.state import AccessScope
 from ingestion.embeddings import embed_query, to_pgvector
 
@@ -105,8 +105,12 @@ def _feature_record(r) -> dict:
         "owner": r["owner"],
         "status": r["implementation_status"],
         "capabilities": list(r["capabilities"]),
+        "similarity": round(float(r["similarity"]), 4) if r.get("similarity") is not None else None,
         "location": location,
     }
+
+
+FEATURE_LIMIT = 25  # features handed to the comparison; small catalogs are returned whole
 
 
 class PgRetriever:
@@ -245,14 +249,32 @@ class PgRetriever:
 
     # ------------------------------------------------------------------ features
 
-    def find_features(self, capabilities, access, exclude_project=None):
-        """One row per (feature, evidence file) in authorized projects that overlaps the capabilities."""
+    def find_features(self, capabilities, access, exclude_project=None, query=None, terms=None):
+        """One row per (feature, evidence file) in authorized projects that overlaps the capabilities.
+
+        Capabilities are the shared vocabulary plus any per-repo tag the catalog actually uses (words from the
+        capabilities and `terms`, e.g. technologies like Slack). With a query, features are ranked by capability
+        overlap, then by similarity to the query, and only the best FEATURE_LIMIT are returned, so a large
+        catalog does not flood the comparison."""
         pids = self._authorized_ids(access, None)
         if not pids:
             return []
-        caps = normalize_capabilities(capabilities or [])
+        core = normalize_capabilities(capabilities or [])
+        words = tag_words([*(capabilities or []), *(terms or [])])
+        tags: set[str] = set()
+        with self.engine.connect() as conn:
+            if words:
+                vocab = set(conn.execute(
+                    text("SELECT DISTINCT unnest(capabilities) FROM features WHERE organization_id=:org "
+                         "AND project_id = ANY(CAST(:pids AS uuid[]))"),
+                    {"org": access["organization_id"], "pids": pids}).scalars())
+                tags = words & vocab
+        # Filter only when the request names shared-vocabulary capabilities (as before); tags widen that filter
+        # and rank, but never narrow a request that names none.
+        caps = sorted({*core, *tags})
+        filter_caps = caps if core else []
         sql = """
-            SELECT f.id, f.name, f.description, f.capabilities, f.implementation_status, f.tech_stack,
+            SELECT f.id, f.name, 1 - (f.embedding <=> CAST(:emb AS vector)) AS similarity, f.description, f.capabilities, f.implementation_status, f.tech_stack,
                    f.unit, f.reuse_type, f.usage, f.dependencies, f.owner, f.location,
                    loc.chunk_id AS location_chunk_id, loc.title AS location_title, loc.doc_type AS location_doc_type,
                    loc.repo_url AS location_repo_url, loc.branch AS location_branch,
@@ -276,8 +298,14 @@ class PgRetriever:
             ORDER BY f.id, e.path"""
         with self.engine.connect() as conn:
             rows = conn.execute(
-                text(sql), {"org": access["organization_id"], "pids": pids, "caps": caps, "excl": exclude_project}
+                text(sql), {"org": access["organization_id"], "pids": pids, "caps": filter_caps, "excl": exclude_project,
+                            "emb": to_pgvector(embed_query(query or " ".join(caps) or "feature"))}
             ).mappings().all()
+        best: dict = {}
+        for r in rows:
+            best[r["id"]] = (-len(set(r["capabilities"]) & set(caps)), -float(r["similarity"] or 0))
+        keep = set(sorted(best, key=best.get)[:FEATURE_LIMIT])
+        rows = [r for r in rows if r["id"] in keep]
         out = []
         for r in rows:
             lines = f"{r['start_line']}-{r['end_line']}" if r["start_line"] else None
@@ -289,6 +317,7 @@ class PgRetriever:
                     "description": r["description"],
                     "capabilities": list(r["capabilities"]),
                     "implementation_status": r["implementation_status"],
+                    "similarity": round(float(r["similarity"] or 0), 4),
                     "tech_stack": list(r["tech_stack"]),
                     "record": _feature_record(r),
                     "citation": {
