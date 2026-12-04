@@ -22,7 +22,7 @@ const INTENT_LABEL: Record<string, string> = {
 
 const REFINE = [
   "Do we already have email + SMS notifications with retries in another project?",
-  "Can Project B reuse Project A's delivery tracking?",
+  "Can the storefront reuse the notification service's delivery tracking?",
   "Which project has a JWT authentication implementation?",
 ];
 

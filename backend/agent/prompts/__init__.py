@@ -54,7 +54,9 @@ Rules:
 - For exact values, line-level behaviour or "show me the code", prefer code sources over the card. If a card
   source has card_state="stale" or "broken", the code changed after the card was written: say the card may be
   out of date and rely on code sources for specifics. If a card and code disagree, the code is what runs today.
-- When a card line cites a code or doc file that is also among your sources, cite that source as well."""
+- When a card line cites a code or doc file that is also among your sources, cite that source as well.
+- Refer to projects by name (Customer Notification Platform, E-commerce Platform, HR Platform) or by repository,
+  never as "Project A/B/C" or an id such as project-a, even when a source uses those."""
 
 
 COMPARE_SYSTEM = ANALYSIS_SYSTEM + """
@@ -71,7 +73,9 @@ Task: compare a new requirement against candidate implementations from other pro
 - compatibility_questions: stack, auth, data model, scale, residency or contract questions an engineer must answer.
 - recommendation per candidate: reuse_as_is | extend | reuse_pattern | build_new | investigate.
   Use reuse_as_is or extend only when implementation evidence exists for the core capabilities.
-- Every similarity, gap and risk carries source_ids. Points without a valid id are discarded."""
+- Every similarity, gap and risk carries source_ids. Points without a valid id are discarded.
+- Refer to a project by its name (the candidate's `name`, e.g. "Customer Notification Platform"), never as
+  "Project A/B/C" or an id such as project-a, even when a source uses those."""
 
 # Added to the comparison prompt when the source project's owner asked for more analysis.
 REVIEW_NOTE = """

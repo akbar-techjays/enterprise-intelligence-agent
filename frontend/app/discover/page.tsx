@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { Progress } from "@/components/Progress";
 import { ResultView } from "@/components/ResultView";
 import { ErrorBox } from "@/components/ui";
-import { shortProject, useUser } from "@/components/UserContext";
+import { useUser } from "@/components/UserContext";
 import { api } from "@/lib/api";
 import type { AgentResponse, StepEvent } from "@/lib/types";
 
 const SAMPLES: { label: string; project: string; text: string }[] = [
   {
-    label: "Order notifications (Project B)",
+    label: "Order notifications (E-commerce)",
     project: "project-b",
     text: `Build a notification service supporting email, SMS, retry handling, and delivery tracking.
 Shoppers must be notified of order events (order.paid, order.shipped, order.delivered, order.cancelled).
@@ -119,7 +119,7 @@ export default function DiscoverPage() {
                   <input type="radio" name="project" value={p.id} checked={project === p.id} onChange={() => setProject(p.id)} className="sr-only" />
                   <div className="font-medium">{p.name}</div>
                   <div className="text-xs text-zinc-500">
-                    {shortProject(p.id)} · {p.domain}
+                    {p.domain}
                   </div>
                 </label>
               ))}

@@ -47,6 +47,30 @@ def _aliases() -> dict[str, str]:
     return aliases
 
 
+DEFAULT_NAMES = {"project-a": "Customer Notification Platform", "project-b": "E-commerce Platform",
+                 "project-c": "HR Platform"}
+
+
+@lru_cache
+def _names() -> dict[str, str]:
+    names = dict(DEFAULT_NAMES)
+    try:
+        from sqlalchemy import text
+
+        from app.core.db import get_engine
+
+        with get_engine().connect() as conn:
+            names.update({slug: name for slug, name in conn.execute(text("SELECT slug, name FROM projects"))})
+    except Exception:
+        pass
+    return names
+
+
+def display_name(slug: str | None) -> str:
+    """What people call a project. Answers use this, never the internal id ("project-a") or a letter."""
+    return _names().get(slug or "", slug or "")
+
+
 def resolve_projects(names: list[str]) -> tuple[list[str], list[str]]:
     """-> (project slugs, unresolved names)."""
     slugs, unknown = [], []

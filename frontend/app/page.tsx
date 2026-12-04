@@ -13,7 +13,7 @@ import { useUser } from "@/components/UserContext";
 const SUGGESTIONS = [
   { icon: BookOpen, tag: "Policy", q: "How many days a week can I work from home?" },
   { icon: Workflow, tag: "Project", q: "What is the maximum number of retries in the Customer Notification Platform?" },
-  { icon: Recycle, tag: "Reuse", q: "Can Project B reuse Project A's email integration for its order notifications?" },
+  { icon: Recycle, tag: "Reuse", q: "Can the storefront reuse the notification service's email integration for its order notifications?" },
   { icon: GitCompareArrows, tag: "Decision", q: "Why did we choose Redis for the notification retry queue?" },
 ];
 
@@ -109,15 +109,9 @@ function TurnView({ t, onAsk, onRetry }: { t: Turn; onAsk: (q: string) => void; 
 
 export default function AskPage() {
   const { active, running, ask, stop } = useChat();
-  const { projects } = useUser();
-  const [project, setProject] = useState("");
   const composer = useRef<ComposerHandle>(null);
   const lastRef = useRef<HTMLDivElement>(null);
   const turns = active?.turns ?? [];
-
-  useEffect(() => {
-    if (project && !projects.some((p) => p.id === project)) setProject("");
-  }, [projects, project]);
 
   // Bring the newest question to the top; its progress and answer appear below it.
   useEffect(() => {
@@ -126,14 +120,15 @@ export default function AskPage() {
 
   useEffect(() => composer.current?.focus(), [active?.id]);
 
-  const send = (q: string, p = project) => ask(q, p);
+  // Every question searches all the sources the user can see; there is no project filter in the UI.
+  const send = (q: string, p = "") => ask(q, p);
 
   if (!turns.length) {
     return (
       <div className="flex min-h-full flex-col">
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8 sm:py-10">
           <Welcome onPick={(q) => send(q)}>
-            <Composer ref={composer} large onSubmit={send} onStop={stop} running={running} project={project} onProject={setProject} />
+            <Composer ref={composer} large onSubmit={send} onStop={stop} running={running} />
           </Welcome>
         </div>
         <Disclaimer />
@@ -158,8 +153,6 @@ export default function AskPage() {
             onSubmit={send}
             onStop={stop}
             running={running}
-            project={project}
-            onProject={setProject}
             placeholder="Ask another question…"
           />
         </div>

@@ -26,8 +26,10 @@ const KNOWN_NAMES: Record<string, string> = {
   "project-c": "HR Platform",
 };
 
+/** A project's display name. Users see names, never internal ids such as "project-a". */
 export function shortProject(slug?: string | null): string {
-  return slug ? slug.replace(/^project-/, "Project ").replace(/ (\w)$/, (_, c: string) => ` ${c.toUpperCase()}`) : "";
+  if (!slug) return "";
+  return KNOWN_NAMES[slug] ?? slug.replace(/^project-/, "").replace(/[-_]/g, " ");
 }
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
@@ -70,8 +72,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const projectName = useCallback(
     (slug?: string | null) => {
       if (!slug) return "";
-      const name = projects.find((p) => p.id === slug)?.name ?? KNOWN_NAMES[slug];
-      return name ? `${name} (${shortProject(slug)})` : shortProject(slug);
+      return projects.find((p) => p.id === slug)?.name ?? shortProject(slug);
     },
     [projects],
   );

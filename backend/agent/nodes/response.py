@@ -3,6 +3,7 @@ code supplies footnotes, status labels and warnings from source metadata."""
 
 from __future__ import annotations
 
+from agent.projects import display_name
 from agent.sources import footnote
 from agent.state import EnterpriseAgentState
 
@@ -20,7 +21,7 @@ def ask_clarification(state: EnterpriseAgentState) -> dict:
     answer = state.get("answer") or {}
     if denied:
         msg = (
-            f"You don't have access to {', '.join(denied)}, so I can't search it. "
+            f"You don't have access to {', '.join(display_name(d) for d in denied)}, so I can't search it. "
             "Ask the project owner for access, or rephrase for a project you can read."
         )
     elif state.get("intent") == "CLARIFICATION":
@@ -56,7 +57,7 @@ def review_line(state: EnterpriseAgentState) -> str:
     """The status line under a recommendation, from the review state."""
     status = state.get("review_status")
     review = state.get("review") or {}
-    owner = f"the owner of {review.get('project')}" if review.get("project") else "the source project's owner"
+    owner = f"the owner of {display_name(review.get('project'))}" if review.get("project") else "the source project's owner"
     by = review.get("reviewer") or owner
     reason = f" Reason: {review['reason']}" if review.get("reason") else ""
     if status == "approved":
@@ -75,9 +76,9 @@ def _render_recommendation(rec: dict, index: dict, status_line: str) -> tuple[st
         lines += [f"Requirement: {rec['requirement_summary']}", ""]
     v = rec.get("verdict")
     if v:
-        lines += [f"Verdict: {v['label']}" + (f" ({v['project']})" if v.get("project") else ""), ""]
+        lines += [f"Verdict: {v['label']}" + (f" ({display_name(v['project'])})" if v.get("project") else ""), ""]
     for i, c in enumerate(rec["candidates"], start=1):
-        lines.append(f"{i}. {c['project']} — {c['feature']}")
+        lines.append(f"{i}. {display_name(c['project'])} — {c['feature']}")
         if c.get("confidence"):
             conf = c["confidence"]
             lines.append(f"   Confidence: {conf['label']}" + (f" — {' '.join(conf['reasons'])}" if conf["reasons"] else ""))

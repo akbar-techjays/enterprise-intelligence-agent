@@ -7,13 +7,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useChat } from "./ChatContext";
 import { Logo } from "./Logo";
-import { useUser } from "./UserContext";
+import { shortProject, useUser } from "./UserContext";
 
 export function accessLabel(projects?: string[]) {
   if (!projects) return "";
   if (!projects.length) return "Company policies only";
-  const letters = projects.map((p) => p.replace("project-", "").toUpperCase()).join(", ");
-  return `Policies + ${projects.length === 1 ? "Project" : "Projects"} ${letters}`;
+  return projects.length === 1 ? `Policies + ${shortProject(projects[0])}` : `Policies + ${projects.length} projects`;
 }
 
 export function initials(name: string) {

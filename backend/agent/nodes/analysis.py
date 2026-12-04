@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from agent.capabilities import normalize_capabilities, tag_words
 from agent.confidence import BAND_ORDER, band_for, verdict
 from agent.llm import LLMRefusal, get_llm, llm_available
+from agent.projects import display_name
 from agent.prompts import COMPARE_SYSTEM, REVIEW_NOTE
 from agent.sources import SourcePack
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
@@ -206,7 +207,7 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
                     "location": f'{r["location"]["path"]}:{r["location"]["lines"]}' if r["location"] else None}
                    for r in c.get("features", [])]
         blocks.append(
-            f'<candidate project="{c["project"]}" features="{c["feature"]}" source_ids="{",".join(ids)}">\n'
+            f'<candidate project="{c["project"]}" name="{display_name(c["project"])}" features="{c["feature"]}" source_ids="{",".join(ids)}">\n'
             f"capability_evidence: {json.dumps(facts)}\n"
             f"feature_records: {json.dumps(records)}\n</candidate>"
         )
