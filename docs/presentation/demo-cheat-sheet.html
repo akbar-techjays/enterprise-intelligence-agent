@@ -1,0 +1,265 @@
+<title>Show &amp; Tell Cheat Sheet</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+/* Layout: one reading column, scannable during a live demo; the demo run-sheet is the centre of the page. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #18212c; --muted: #5d6874; --line: #dce1e7;
+  --accent: #2756c7; --accent-soft: #e7eefc;
+  --ok: #1d7a55; --ok-soft: #e1f3ea; --warn: #a85f00; --warn-soft: #fbefdb;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161d; --surface: #19212b; --fg: #e7ecf2; --muted: #9ca8b5; --line: #2c3743;
+    --accent: #86a8f5; --accent-soft: #1c2a45; --ok: #57c896; --ok-soft: #15322a; --warn: #f1aa4b; --warn-soft: #362716;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11161d; --surface: #19212b; --fg: #e7ecf2; --muted: #9ca8b5; --line: #2c3743;
+  --accent: #86a8f5; --accent-soft: #1c2a45; --ok: #57c896; --ok-soft: #15322a; --warn: #f1aa4b; --warn-soft: #362716;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 56px;
+}
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(26px, 4.5vw, 34px); }
+h2 { font-size: 19px; display: flex; align-items: baseline; gap: 10px; }
+h2 small { font-family: var(--font-body); font-size: 13px; font-weight: 500; color: var(--muted); }
+p { margin: 0; }
+.muted { color: var(--muted); }
+code, .mono { font-family: var(--font-mono); font-size: 0.88em; }
+section { display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+
+.pitch { background: var(--accent-soft); border-radius: 12px; padding: 16px 18px; font-size: 17px; line-height: 1.5; }
+.pitch b { color: var(--accent); }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+/* Run sheet */
+.run { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.run li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.time { font-family: var(--font-mono); font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.step { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.do { font-weight: 600; }
+.say { color: var(--muted); }
+.say::before { content: "Sollunga: "; font-weight: 600; color: var(--fg); }
+.q { display: flex; align-items: flex-start; gap: 8px; background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; }
+.q span { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
+.copy { font: inherit; font-size: 12px; font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+.copy:hover { border-color: var(--accent); }
+.copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.flabel { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.ftext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; min-width: 0; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 680px) { .grid2 { grid-template-columns: 1fr; } }
+.grid2 .card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.grid2 h3 { font-size: 16px; }
+.flow { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; overflow: hidden; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+tbody tr:last-child td { border-bottom: 0; }
+td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap; color: var(--ok); }
+.tablewrap { overflow-x: auto; }
+
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.checks li { display: flex; gap: 10px; align-items: flex-start; }
+.checks input { margin-top: 4px; accent-color: var(--accent); }
+.warn { background: var(--warn-soft); border-radius: 10px; padding: 12px 14px; }
+.warn b { color: var(--warn); }
+.honest { background: var(--surface); border-left: 4px solid var(--warn); border-radius: 0 10px 10px 0; padding: 10px 14px; font-size: 14px; }
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:10px">
+    <span class="eyebrow">Agentic Framework Show &amp; Tell · LangGraph bucket</span>
+    <h1>Enterprise Intelligence Agent: demo cheat sheet</h1>
+    <div class="pitch">Idhu company-oda <b>smart helper</b>. "Idhu eppadi work aagudhu? Yen ippadi build pannaanga? Already yaaraavadhu build pannirukkaangalaa?" nu kettaa, <b>proof-oda</b> sollum. Theriyaadhadhai "theriyala" nu sollum. Mukkiyamaana decisions <b>manushan</b> dhaan edupaar.</div>
+  </header>
+
+  <section>
+    <h2>Submission text <small>innaiku 6 pm-ku munnaadi · one chance only</small></h2>
+    <p class="muted">Submission tool-la ovvoru field-kum Copy click panni paste pannunga. Submit-ku munnaadi oru thadava padichu paarunga.</p>
+    <div class="field">
+      <div class="flabel">Framework Used</div>
+      <div class="ftext">LangGraph</div><button class="copy" type="button">Copy</button>
+    </div>
+    <div class="field">
+      <div class="flabel">Real-Time Use Case &amp; Architecture (2 bullets)</div>
+      <div class="ftext">- An enterprise knowledge agent that answers "how does X work, why was it built that way, and can we reuse it?" across projects. Every answer is cited to code or docs, and every reuse suggestion waits for the owning team's approval. A shareable Claude Code skill (/capture-system) writes a verified "system card" per repo: architecture, decisions, limits, diagrams, and where docs and code disagree. A GitHub Action keeps each card current on every merge.
+- Next.js UI with live step streaming → FastAPI → one LangGraph workflow of 15 nodes, only 3 of which call the model (Claude Haiku and Sonnet). Search is hybrid keyword + vector on Postgres/pgvector. The run pauses with interrupt() and a Postgres checkpointer for owner review, then resumes.</div><button class="copy" type="button">Copy</button>
+    </div>
+    <div class="field">
+      <div class="flabel">What's Working + Latency/Guardrail Lessons</div>
+      <div class="ftext">- Results: 20/20 golden questions pass on a good run, with 100% citation recall and 0 safety violations. 7/7 system-card questions pass. Reuse on our practice set: finding 100%, precision 100%. Tested on Netflix Dispatch (72k lines): the skill produced a 226-claim verified card in about 8 minutes and found 6 places where the docs and the code disagree.
+- Latency: policy and "how does it work" answers take about 10 s; reuse analysis takes 35–45 s. Live step streaming keeps the wait usable.
+- Guardrail lessons: the model proposes, code decides (confidence labels, permissions and citation checks are rules in code). Every card claim is checked against real file lines, and the card says "not recorded" instead of guessing a reason. Card sections get their own small source budget; otherwise they pushed the original docs out of the answer. The gateway sometimes returns empty answers, so the code retries once, then falls back to rules.</div><button class="copy" type="button">Copy</button>
+    </div>
+    <div class="field">
+      <div class="flabel">Where You Need Help / Blockers</div>
+      <div class="ftext">- Two senior engineers to label the 40-requirement answer key.
+- Approval and an API key to run the capture skill and CI on real company repos; tested only on synthetic and public repos so far.
+- A real developer to test the "why" interview step.
+- SubAPI gateway timeouts and rate limits during long runs.</div><button class="copy" type="button">Copy</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Demo-ku munnaadi <small>slot announce aanadhum (15–30 min)</small></h2>
+    <div class="card">
+      <ul class="checks">
+        <li><input type="checkbox" id="c1"><label for="c1">Docker open. Terminal-la: <code>cd enterprise-intelligence-agent &amp;&amp; ./scripts/dev.sh</code></label></li>
+        <li><input type="checkbox" id="c2"><label for="c2"><b>Ready → http://localhost:3010</b> varum varaikkum wait. Browser-la open pannunga.</label></li>
+        <li><input type="checkbox" id="c3"><label for="c3">Kezhe irukra 2 questions-a <b>once kettu</b> ready pannunga (warm up).</label></li>
+        <li><input type="checkbox" id="c4"><label for="c4">User = <b>Sample Engineer</b> (left bottom). Pazhaya pending review irundhaa approve panni clear pannunga.</label></li>
+        <li><input type="checkbox" id="c5"><label for="c5">Backup video (2 min) desktop-la ready. Zoom 110–125%, notifications off.</label></li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>10-minute run sheet <small>idhe order-la pannunga</small></h2>
+    <ol class="run">
+      <li><span class="time">0:00</span><div class="step">
+        <span class="do">Problem sollunga (no clicks)</span>
+        <span class="say">"Teams already irukradhai thirumba build panraanga. Avanga own system-ae eppadi work aagudhu nu theriyala. Idhu black box. Naama white box aakkurom."</span>
+      </div></li>
+      <li><span class="time">1:00</span><div class="step">
+        <span class="do">Ask box-la type panni Enter. Steps live-aa varum.</span>
+        <div class="q"><span>Where does the notification service store delivery status, and what happens on restart?</span><button class="copy" type="button">Copy</button></div>
+        <span class="say">"Paarunga, ovvoru step-um screen-la theriyudhu. Answer: memory-la, restart-la pogum. Document 'PostgreSQL' nu solludhu, code vera maadhiri panudhu. Adhaiyum kandupidichudhu."</span>
+        <span class="muted">Click: <b>How I got this</b> → steps kaattunga.</span>
+      </div></li>
+      <li><span class="time">3:00</span><div class="step">
+        <span class="do">Sources-la "System card" click → <b>Open the full system card with diagrams</b></span>
+        <span class="say">"Idhu andha system-oda ID card. Diagrams, problems, document vs code mismatches. Ovvoru line-um code-la check pannadhu."</span>
+      </div></li>
+      <li><span class="time">4:00</span><div class="step">
+        <span class="do">Ask page-ku thirumbi:</span>
+        <div class="q"><span>Why was push removed from the notification service?</span><button class="copy" type="button">Copy</button></div>
+        <span class="say">"Reason yaarum ezhudhala. Adhanaala AI 'not recorded' nu sollichu, guess pannala. Idhu dhaan namma safety."</span>
+      </div></li>
+      <li><span class="time">5:00</span><div class="step">
+        <span class="do"><b>Find reusable work</b> → <b>Order notifications (Project B)</b> example → <b>Find reusable work</b> button (~40 s)</span>
+        <span class="say">"Wait pannumbodhu: AI ippo Project A-oda real code-a padichu compare pannudhu." Result: "Reuse with gaps, indha file, indha lines. Aanaa owner approve pannaama final illa."</span>
+      </div></li>
+      <li><span class="time">7:00</span><div class="step">
+        <span class="do">User-a <b>Notification Platform Lead</b>-aa maathunga → <b>Reuse reviews</b> (orange 1) → open → <b>Approve reuse</b></span>
+        <span class="say">"AI suggest pannum, manushan decide pannuvaar. LangGraph andha flow-a pause panni, owner approve pannadhum continue pannudhu."</span>
+      </div></li>
+      <li><span class="time">8:00</span><div class="step">
+        <span class="do">Sollunga (no clicks): capture skill</span>
+        <span class="say">"Ovvoru team-um /capture-system run panni avanga project-oda ID card create pannalaam. Netflix-oda real project-la try panninom: 8 nimisham, 226 facts, ellaam check aachu. Code merge aanaa card thaane update aagi, owner-ku 'yen?' nu kelvi kekkum."</span>
+      </div></li>
+      <li><span class="time">9:00</span><div class="step">
+        <span class="do">Numbers + help venum</span>
+        <span class="say">"Tests: 20/20 normal questions, 7/7 'how/why' questions, 0 data leaks. Help venum: real company code-la try panna permission, and senior engineers final test mark pannanum."</span>
+      </div></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Agent engae? <small>simple-aa</small></h2>
+    <p class="muted">Agent = AI-ku velai kuduthaa, adhu step by step thaane pannradhu: thedi → padichu → check panni → answer.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>1. Answer agent</h3>
+        <p>Office receptionist maadhiri: kelvi purinjukkum, permission check, files-la thedum, proof check, answer.</p>
+        <span class="flow">15 steps · 3 mattum AI (Claude) · meedhi normal program</span>
+      </div>
+      <div class="card">
+        <h3>2. Card ezhudhra agent</h3>
+        <p>Reporter maadhiri: project code-a suthi paathu "eppadi work aagudhu" ezhudhum, diagrams podum, developer-kitta "yen?" kekkum, ellaam double-check pannum.</p>
+        <span class="flow">/capture-system skill · ovvoru team-um run pannalaam</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>LangGraph yen?</h2>
+    <div class="card">
+      <p><b>LangGraph = AI-ku rules pottu, order-la velai vaangra manager.</b> Flowchart maadhiri.</p>
+      <ul style="margin:8px 0 0;padding-left:20px">
+        <li><b>Order fix:</b> endha step eppo nu naama decide panrom, AI illa. Safe.</li>
+        <li><b>Wait panna mudiyum:</b> owner approve pannra varaikkum pause, appuram continue.</li>
+        <li><b>Ellaam theriyum:</b> "How I got this"-la ovvoru step-um.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Accuracy <small>exam maadhiri: answer theriyum questions, computer mark podum</small></h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Test</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Normal questions (policy, project)</td><td class="num">20 / 20</td></tr>
+        <tr><td>"Eppadi build pannaanga / yen" questions</td><td class="num">7 / 7</td></tr>
+        <tr><td>Permission illaadha data leak</td><td class="num">0</td></tr>
+        <tr><td>"Reuse pannalaam" nu sonnadhu correct</td><td class="num">100%</td></tr>
+        <tr><td>Netflix real project: card facts, ellaam code-la match</td><td class="num">226</td></tr>
+      </tbody>
+    </table></div>
+    <p class="honest"><b>Nermaiyaa:</b> indha tests-a naama dhaan ezhudhinom. Senior engineers mark panna 40-question final test ready, innum label aagala. Fake company data + public code mattum; real company code-la innum try pannala.</p>
+  </section>
+
+  <section>
+    <h2>Use enna? <small>yaarukku</small></h2>
+    <div class="tablewrap"><table>
+      <tbody>
+        <tr><td><b>Pudhu developer</b></td><td>System eppadi work aagudhu nu diagram-oda purinjukalaam. Senior-a disturb panna vendaam.</td></tr>
+        <tr><td><b>Team lead</b></td><td>"Already build pannirukkoma?" Duplicate work avoid.</td></tr>
+        <tr><td><b>Company</b></td><td>Neram, panam save. Oruthar velai vittu ponaalum knowledge pogaadhu.</td></tr>
+        <tr><td><b>Quality</b></td><td>Document vs code mismatches kandupidikkum (eg. "3 retries" nu doc, code 5; "security check irukku" nu doc, code-la illa).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Q&amp;A: ready answers</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Kelvi</th><th>Sollunga</th></tr></thead>
+      <tbody>
+        <tr><td>Agent enga?</td><td>Rendu: onnu kelvi-ku answer pannum, innonnu project-a document pannum.</td></tr>
+        <tr><td>LangGraph yen? Multi-agent yen illa?</td><td>Steps order-la nadakkanum, owner approval-ku wait pannanum. Multi-agent-na 20 AI calls, slow, control kammi. Namakku 2 calls podhum.</td></tr>
+        <tr><td>AI thappu sonna?</td><td>Ovvoru answer-kum proof kaattum. Proof illaatti "theriyala" nu sollum. Mukkiyamaana decision manushan dhaan.</td></tr>
+        <tr><td>Card pazhasaanaa?</td><td>Ovvoru time-um card-a code-oda check pannum, "outdated" nu kaattum. Code merge aanaa card update PR thaane varum.</td></tr>
+        <tr><td>Evlo fast?</td><td>Normal answer ~10 s. Reuse compare ~40 s (code padikkudhu).</td></tr>
+        <tr><td>LangSmith use panreengala?</td><td>Illa. Namma own trace screen-la. LangSmith-ku data veliya pogum, approval venum.</td></tr>
+        <tr><td>Help enna venum?</td><td>Real company code-la try panna permission + API key. Senior engineers final test mark pannanum.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <div class="warn"><b>Edhaavadhu stuck aanaa:</b> 20 seconds-ku mela answer varalaina, "AI gateway slow-aa irukku, video kaattuven" nu sollittu backup video play pannunga. Panic vendaam: idhu ellaarukkum nadakkum.</div>
+  </section>
+</div>
+
+<script>
+document.querySelectorAll(".copy").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const text = btn.previousElementSibling.textContent;
+    const done = () => { btn.textContent = "Copied"; setTimeout(() => (btn.textContent = "Copy"), 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {
+        const r = document.createRange(); r.selectNodeContents(btn.previousElementSibling);
+        const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      });
+    }
+  });
+});
+</script>
