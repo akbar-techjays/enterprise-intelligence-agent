@@ -133,7 +133,10 @@ if ((REINDEX)) || [[ "$chunks" == "0" ]]; then
     || die "Indexing failed — run: cd backend && uv run python -m ingestion"
   ok "index built"
 else
-  ok "index present ($chunks chunks) — use --reindex to rebuild"
+  # Incremental: only new or changed files (and system cards) are re-indexed; unchanged ones are skipped.
+  refresh=$(cd "$ROOT/backend" && uv run python -m ingestion --skip-features 2>&1 | grep -E "^documents" | sed 's/  (.*//') \
+    || die "Refreshing the index failed — run: cd backend && uv run python -m ingestion"
+  ok "index present ($chunks chunks), refreshed: ${refresh#documents: } — use --reindex to rebuild"
 fi
 
 bold "5/6 API (:$API_PORT)"
@@ -149,7 +152,10 @@ bold "6/6 UI (:$UI_PORT)"
 if port_busy "$UI_PORT"; then
   ok "already running"
 else
-  [[ -d "$ROOT/frontend/node_modules" ]] || (cd "$ROOT/frontend" && npm install --silent) || die "npm install failed"
+  # Install when node_modules is missing or older than the lockfile (e.g. after a pull that adds a package).
+  if [[ ! -f "$ROOT/frontend/node_modules/.package-lock.json" || "$ROOT/frontend/package-lock.json" -nt "$ROOT/frontend/node_modules/.package-lock.json" ]]; then
+    (cd "$ROOT/frontend" && npm install --silent) || die "npm install failed"
+  fi
   start ui "$UI_PORT" "$ROOT/frontend" npm run dev
   wait_for "http://localhost:$UI_PORT" 90 "UI"
   ok "started (logs: .run/logs/ui.log)"
