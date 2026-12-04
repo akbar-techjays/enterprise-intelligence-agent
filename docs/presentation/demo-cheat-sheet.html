@@ -101,7 +101,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
     <div class="field">
       <div class="flabel">Real-Time Use Case &amp; Architecture (2 bullets)</div>
       <div class="ftext">- An enterprise knowledge agent that answers "how does X work, why was it built that way, and can we reuse it?" across projects. Every answer is cited to code or docs, and every reuse suggestion waits for the owning team's approval. A shareable Claude Code skill (/capture-system) writes a verified "system card" per repo: architecture, decisions, limits, diagrams, and where docs and code disagree. A GitHub Action keeps each card current on every merge.
-- Next.js UI with live step streaming → FastAPI → one LangGraph workflow of 15 nodes, only 3 of which call the model (Claude Haiku and Sonnet). Search is hybrid keyword + vector on Postgres/pgvector. The run pauses with interrupt() and a Postgres checkpointer for owner review, then resumes.</div><button class="copy" type="button">Copy</button>
+- Next.js UI with live step streaming → FastAPI → one LangGraph workflow of 15 nodes, only 3 of which call the model (Claude Haiku and Sonnet). Search is hybrid keyword + vector on Postgres/pgvector. The run pauses with interrupt() and a Postgres checkpointer for owner review, then resumes. Every step is traced with time and tokens. A hand-written tool loop (5 tools with schemas, max 6 steps) is kept as the comparison that led to choosing LangGraph (DECISIONS.md).</div><button class="copy" type="button">Copy</button>
     </div>
     <div class="field">
       <div class="flabel">What's Working + Latency/Guardrail Lessons</div>
@@ -126,6 +126,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <li><input type="checkbox" id="c2"><label for="c2"><b>Ready → http://localhost:3010</b> varum varaikkum wait. Browser-la open pannunga.</label></li>
         <li><input type="checkbox" id="c3"><label for="c3">Kezhe irukra 2 questions-a <b>once kettu</b> ready pannunga (warm up).</label></li>
         <li><input type="checkbox" id="c4"><label for="c4">User = <b>Sample Engineer</b> (left bottom). Pazhaya pending review irundhaa approve panni clear pannunga.</label></li>
+        <li><input type="checkbox" id="c6"><label for="c6">Rendaavadhu terminal tab: <code>cd enterprise-intelligence-agent/backend</code>, font perusaa (Cmd +). Step 8:00-la idhu venum.</label></li>
         <li><input type="checkbox" id="c5"><label for="c5">Backup video (2 min) desktop-la ready. Zoom 110–125%, notifications off.</label></li>
       </ul>
     </div>
@@ -162,12 +163,14 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <span class="say">"AI suggest pannum, manushan decide pannuvaar. LangGraph andha flow-a pause panni, owner approve pannadhum continue pannudhu."</span>
       </div></li>
       <li><span class="time">8:00</span><div class="step">
-        <span class="do">Sollunga (no clicks): capture skill</span>
-        <span class="say">"Ovvoru team-um /capture-system run panni avanga project-oda ID card create pannalaam. Netflix-oda real project-la try panninom: 8 nimisham, 226 facts, ellaam check aachu. Code merge aanaa card thaane update aagi, owner-ku 'yen?' nu kelvi kekkum."</span>
+        <span class="do">Terminal-ku maarunga: <b>tool-call logs live</b> (~15 s)</span>
+        <div class="q"><span>uv run python -m agent.raw_loop "Why did we choose Redis for the notification retry queue?"</span><button class="copy" type="button">Copy</button></div>
+        <span class="say">"Idhu framework illaadha raw loop. Inga AI thaane tool choose pannudhu: search docs → ADR file padikkudhu → answer. Ovvoru step-kum time, tokens theriyudhu. Aanaa main app-la LangGraph vachu code dhaan order decide pannudhu, safety-kaaga."</span>
+        <span class="muted">Time irundhaa: <code>uv run python -m agent.cli "How many days per week can I work from home?"</code>: main graph-oda per-step trace table (ms, tokens).</span>
       </div></li>
       <li><span class="time">9:00</span><div class="step">
-        <span class="do">Numbers + help venum</span>
-        <span class="say">"Tests: 20/20 normal questions, 7/7 'how/why' questions, 0 data leaks. Help venum: real company code-la try panna permission, and senior engineers final test mark pannanum."</span>
+        <span class="do">Capture skill + numbers + help venum (no clicks)</span>
+        <span class="say">"Ovvoru team-um /capture-system run panni project-oda ID card create pannalaam. Netflix real project-la 8 nimisham, 226 facts. Tests: full stack 19–20/20, 7/7 how/why, 0 data leaks. Help venum: real company code permission, senior engineers final test mark pannanum."</span>
       </div></li>
     </ol>
   </section>
@@ -187,6 +190,11 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <span class="flow">/capture-system skill · ovvoru team-um run pannalaam</span>
       </div>
     </div>
+    <div class="card">
+      <h3>+ Raw loop (comparison-kaaga)</h3>
+      <p>Framework illaama naame ezhudhina chinna agent. AI-ku 5 tools kuduthirukkom (policy search, docs search, code search, file padi, answer). Ovvoru step-um <b>AI thaane</b> endha tool nu decide pannum, max 6 steps. Idhai LangGraph-oda compare panni dhaan LangGraph choose panninom.</p>
+      <span class="flow">backend/agent/raw_loop.py · DECISIONS.md-la comparison</span>
+    </div>
   </section>
 
   <section>
@@ -196,8 +204,9 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
       <ul style="margin:8px 0 0;padding-left:20px">
         <li><b>Order fix:</b> endha step eppo nu naama decide panrom, AI illa. Safe.</li>
         <li><b>Wait panna mudiyum:</b> owner approve pannra varaikkum pause, appuram continue.</li>
-        <li><b>Ellaam theriyum:</b> "How I got this"-la ovvoru step-um.</li>
+        <li><b>Ellaam theriyum:</b> "How I got this"-la ovvoru step-um, evlo neram, evlo tokens nu kooda.</li>
       </ul>
+      <p style="margin-top:8px"><b>Compare panninom:</b> LangGraph vs naame ezhudhina raw loop vs CrewAI (multi-agent). Raw loop-la "wait for owner" panna naame database, resume ellaam ezhudhanum; CrewAI-la AI-ae order decide pannum, safety kammi. Adhanaala LangGraph. Full details: <code>DECISIONS.md</code>.</p>
     </div>
   </section>
 
@@ -206,8 +215,10 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
     <div class="tablewrap"><table>
       <thead><tr><th>Test</th><th>Result</th></tr></thead>
       <tbody>
-        <tr><td>Normal questions (policy, project)</td><td class="num">20 / 20</td></tr>
+        <tr><td>Normal questions, full app (database + AI)</td><td class="num">19–20 / 20</td></tr>
+        <tr><td>Same questions, Docker illaama, AI illaama (simple keyword mode)</td><td class="num">10 / 20</td></tr>
         <tr><td>"Eppadi build pannaanga / yen" questions</td><td class="num">7 / 7</td></tr>
+        <tr><td>Program checks (unit tests)</td><td class="num">91 pass</td></tr>
         <tr><td>Permission illaadha data leak</td><td class="num">0</td></tr>
         <tr><td>"Reuse pannalaam" nu sonnadhu correct</td><td class="num">100%</td></tr>
         <tr><td>Netflix real project: card facts, ellaam code-la match</td><td class="num">226</td></tr>
@@ -237,7 +248,9 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <tr><td>LangGraph yen? Multi-agent yen illa?</td><td>Steps order-la nadakkanum, owner approval-ku wait pannanum. Multi-agent-na 20 AI calls, slow, control kammi. Namakku 2 calls podhum.</td></tr>
         <tr><td>AI thappu sonna?</td><td>Ovvoru answer-kum proof kaattum. Proof illaatti "theriyala" nu sollum. Mukkiyamaana decision manushan dhaan.</td></tr>
         <tr><td>Card pazhasaanaa?</td><td>Ovvoru time-um card-a code-oda check pannum, "outdated" nu kaattum. Code merge aanaa card update PR thaane varum.</td></tr>
-        <tr><td>Evlo fast?</td><td>Normal answer ~10 s. Reuse compare ~40 s (code padikkudhu).</td></tr>
+        <tr><td>Evlo fast? Evlo tokens?</td><td>Normal answer ~10 s, 2 AI calls, ~8k tokens in. Reuse compare ~50 s, ~30k tokens in (code padikkudhu). Ovvoru step-um trace-la theriyum.</td></tr>
+        <tr><td>Raw loop / tools enga?</td><td><code>agent/raw_loop.py</code>: 5 tools, ovvonnukkum input schema. AI choose pannum, max 6 steps. Main app-la LangGraph, yen nu DECISIONS.md-la.</td></tr>
+        <tr><td>Docker illaama run aagumaa?</td><td>Aamaa: <code>uv run python -m agent.cli --no-llm "question"</code>. Memory-la search, AI illaama kooda answer + trace varum (accuracy kammi: 10/20).</td></tr>
         <tr><td>LangSmith use panreengala?</td><td>Illa. Namma own trace screen-la. LangSmith-ku data veliya pogum, approval venum.</td></tr>
         <tr><td>Help enna venum?</td><td>Real company code-la try panna permission + API key. Senior engineers final test mark pannanum.</td></tr>
       </tbody>
@@ -245,7 +258,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
   </section>
 
   <section>
-    <div class="warn"><b>Edhaavadhu stuck aanaa:</b> 20 seconds-ku mela answer varalaina, "AI gateway slow-aa irukku, video kaattuven" nu sollittu backup video play pannunga. Panic vendaam: idhu ellaarukkum nadakkum.</div>
+    <div class="warn"><b>Edhaavadhu stuck aanaa:</b> 20 seconds-ku mela answer varalaina, "AI gateway slow-aa irukku, video kaattuven" nu sollittu backup video play pannunga. Panic vendaam: idhu ellaarukkum nadakkum.<br><br><b>AI full-aa down-naa:</b> terminal-la <code>uv run python -m agent.cli --no-llm --user hr.dev@northwind.example "Show me the retry implementation in Project A"</code>. AI illaama kooda permission refuse + step trace live-aa kaattalaam.</div>
   </section>
 </div>
 
