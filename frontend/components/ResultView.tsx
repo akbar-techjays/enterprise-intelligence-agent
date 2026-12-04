@@ -192,7 +192,7 @@ export function ResultView({ res, onAsk }: { res: AgentResponse; onAsk?: (q: str
           {INTENT_LABEL[res.intent] ?? res.intent}
           {res.requested_project ? ` · ${shortProject(res.requested_project)}` : ""} · {(res.latency_ms / 1000).toFixed(0)}s
         </span>
-        <Trace steps={res.trace} latencyMs={res.latency_ms} errors={res.errors} />
+        <Trace steps={res.trace} latencyMs={res.latency_ms} errors={res.errors} waiting={res.review_status === "pending"} />
       </div>
       <SourceViewer citation={open} onClose={() => setOpen(null)} />
     </div>

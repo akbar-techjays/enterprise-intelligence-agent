@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from langgraph.types import Command
 from sqlalchemy import text
 
-from agent.graph import build_graph
+from agent.graph import build_graph, describe
 from agent.memory import make_store
 from agent.state import AccessScope
 from agent.tools.pg_retriever import PgRetriever
@@ -321,6 +321,12 @@ def _coverage(card: dict) -> dict:
     from knowledge.system_card import SystemCard, coverage
 
     return coverage(SystemCard.model_validate(card))
+
+
+@router.get("/graph")
+def agent_graph():
+    """The agent's LangGraph graph (nodes and edges), for the UI's live view of a run."""
+    return describe(get_graph())
 
 
 @router.get("/systems")

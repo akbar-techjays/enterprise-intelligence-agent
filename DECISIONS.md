@@ -119,6 +119,14 @@ choosing its own reads, and `card.py` checks every claim it writes.
     reuse turn can sit paused on its thread for days, and a new question on that thread would restart it and lose
     the review. So each turn keeps its own thread, and the turns are shared through LangGraph's store, scoped to
     the user and the chat.
+- **Five-framework benchmark (2026-12-04).** The same agent on LangGraph, LlamaIndex Workflows (the same node
+  functions as steps and events), CrewAI (a Researcher and a Writer agent), the OpenAI Agents SDK (one agent,
+  model-led tool loop) and the hand-written loop, same tools, retriever, models and access rules, 20 golden
+  questions: 19, 20, 13, 10 and 7 passed. The two code-driven frameworks tied on quality and speed; the
+  model-led ones skipped code, answered questions they should have refused and did not ask back. Between
+  LangGraph and LlamaIndex the deciding factor is the built-in pause/resume and memory, not answer quality.
+  Script: [evaluations/framework_benchmark.py](evaluations/framework_benchmark.py), ports in
+  [evaluations/frameworks/](evaluations/frameworks/), results in `evaluations/reports/framework_benchmark_*.json`.
 - **Would we choose it again?** Yes. We now use four things we would otherwise build ourselves: pause and
   resume with a checkpointer, parallel fan-out with `Send`, memory across runs with the store, and node
   streaming. If the product had no approval step, no follow-ups and one candidate at a time, the hand-written

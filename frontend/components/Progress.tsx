@@ -3,7 +3,49 @@
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { StepEvent } from "@/lib/types";
-import { shortProject } from "./UserContext";
+import { LiveGraph, type Visit } from "./LiveGraph";
+import { shortProject, useUser } from "./UserContext";
+
+const VIEW_KEY = "eia.stepsView2"; // Steps is the default; a new key so an earlier "graph" choice does not stick
+
+/** Steps as a list or as the live LangGraph graph; the choice is remembered in this browser. */
+export function useStepsView(): ["graph" | "list", (v: "graph" | "list") => void] {
+  const [view, setView] = useState<"graph" | "list">("list");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === "graph") setView("graph");
+    } catch {}
+  }, []);
+  return [view, (v) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {}
+  }];
+}
+
+export function ViewToggle({ view, onChange }: { view: "graph" | "list"; onChange: (v: "graph" | "list") => void }) {
+  return (
+    <div className="inline-flex rounded-md border border-zinc-200 p-0.5 text-[11px] dark:border-zinc-700" role="tablist">
+      {(["list", "graph"] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          aria-selected={view === v}
+          onClick={() => onChange(v)}
+          className={`rounded px-2 py-0.5 ${view === v ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"}`}
+        >
+          {v === "graph" ? "Graph" : "Steps"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const visitsFromSteps = (steps: StepEvent[]): Visit[] =>
+  steps.map((s) => ({ node: s.node, ms: typeof s.info.ms === "number" ? s.info.ms : undefined,
+                      project: typeof s.info.project === "string" ? s.info.project : undefined }));
 
 export const STEP_LABEL: Record<string, string> = {
   understand_query: "Understood the question",
@@ -70,6 +112,8 @@ function detail(s: StepEvent): string | null {
 
 export function Progress({ steps, label }: { steps: StepEvent[]; label: string }) {
   const [seconds, setSeconds] = useState(0);
+  const [view, setView] = useStepsView();
+  const { user } = useUser();
   useEffect(() => {
     const t = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(t);
@@ -85,8 +129,14 @@ export function Progress({ steps, label }: { steps: StepEvent[]; label: string }
         </span>
         <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{hint}…</span>
         <span className="ml-auto font-mono text-xs tabular-nums text-zinc-400">{seconds}s</span>
+        <ViewToggle view={view} onChange={setView} />
       </div>
-      {steps.length > 0 && (
+      {view === "graph" && (
+        <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800">
+          <LiveGraph user={user} visits={visitsFromSteps(steps)} status="running" />
+        </div>
+      )}
+      {view === "list" && steps.length > 0 && (
         <ol className="space-y-1.5 border-t border-zinc-100 pt-3 text-[13px] dark:border-zinc-800">
           {steps.map((s, i) => (
             <li key={i} className="fade-up flex items-start gap-2 text-zinc-600 dark:text-zinc-400">

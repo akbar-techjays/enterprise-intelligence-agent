@@ -213,3 +213,15 @@ def test_reuse_comparison_runs_one_parallel_call_per_candidate(monkeypatch):
     first = out["comparison_results"][0]
     assert first["similarities"][0]["source_ids"] == ["S1"] and "S99" not in first["similarities"][0]["point"]
     assert out["requirement_summary"] == "retry with backoff"
+
+
+def test_describe_lists_the_compiled_graph():
+    """GET /api/v1/graph draws the graph from LangGraph's own nodes and edges, so the picture matches the code."""
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from agent.graph import describe
+
+    d = describe(build_graph(checkpointer=InMemorySaver()))
+    kinds = {n["id"]: n["kind"] for n in d["nodes"]}
+    assert kinds["understand_query"] == "model" and kinds["await_review"] == "pause" and kinds["verify_evidence"] == "code"
+    assert {"source": "compare_implementations", "target": "compare_candidate", "conditional": True} in d["edges"]

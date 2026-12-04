@@ -60,6 +60,21 @@ from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
 from agent.tools.retriever import KnowledgeRetriever, NullRetriever
 
 
+# The steps that call a model, and which one. Everything else is plain code. Shown on the UI's live graph.
+MODEL_NODES = {"understand_query": "Haiku", "compare_candidate": "Sonnet", "compose_answer": "Sonnet"}
+
+
+def describe(graph) -> dict:
+    """The compiled graph's own nodes and edges, for drawing it: straight from LangGraph, so the picture always
+    matches the code. Dotted (conditional) edges are the ones code chooses between at run time."""
+    g = graph.get_graph()
+    nodes = [{"id": n, "kind": "start" if n == START else "end" if n == END else
+              "model" if n in MODEL_NODES else "pause" if n == "await_review" else "code",
+              **({"model": MODEL_NODES[n]} if n in MODEL_NODES else {})} for n in g.nodes]
+    edges = [{"source": e.source, "target": e.target, "conditional": e.conditional} for e in g.edges]
+    return {"nodes": nodes, "edges": edges}
+
+
 def route_after_permissions(state: EnterpriseAgentState) -> str:
     intent = Intent(state["intent"])
     ents = state.get("entities", {})

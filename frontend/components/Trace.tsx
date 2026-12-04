@@ -3,11 +3,17 @@
 import { ListTree } from "lucide-react";
 import { useState } from "react";
 import type { TraceStep } from "@/lib/types";
-import { STEP_LABEL } from "./Progress";
+import { LiveGraph } from "./LiveGraph";
+import { STEP_LABEL, useStepsView, ViewToggle } from "./Progress";
+import { useUser } from "./UserContext";
 
 /** "How I got this answer": the agent's steps, for people who want to check the work. */
-export function Trace({ steps, latencyMs, errors }: { steps: TraceStep[]; latencyMs: number; errors: string[] }) {
+export function Trace({ steps, latencyMs, errors, waiting = false }: { steps: TraceStep[]; latencyMs: number; errors: string[]; waiting?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useStepsView();
+  const { user } = useUser();
+  const visits = steps.map((s) => ({ node: s.node, ms: typeof s.ms === "number" ? s.ms : undefined,
+                                     project: typeof s.project === "string" ? s.project : undefined }));
   return (
     <div className="contents">
       <button
@@ -22,6 +28,11 @@ export function Trace({ steps, latencyMs, errors }: { steps: TraceStep[]; latenc
       </button>
       {open && (
         <div className="mt-1 w-full rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="mb-2 flex justify-end">
+            <ViewToggle view={view} onChange={setView} />
+          </div>
+          {view === "graph" && <LiveGraph user={user} visits={visits} status={waiting ? "waiting" : "done"} />}
+          {view === "list" && (
           <ol className="space-y-1.5 border-l border-zinc-200 pl-3 dark:border-zinc-700">
             {steps.map((s, i) => {
               const { node, ...rest } = s;
@@ -33,6 +44,7 @@ export function Trace({ steps, latencyMs, errors }: { steps: TraceStep[]; latenc
               );
             })}
           </ol>
+          )}
           <p className="mt-2 text-[11px] text-zinc-400">
             {steps.length} steps · {(latencyMs / 1000).toFixed(1)}s total
           </p>

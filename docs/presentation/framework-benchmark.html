@@ -1,0 +1,194 @@
+<title>Agent Framework Benchmark</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one report column. Verdict, the five systems side by side, question-by-question grid, then why, speed, caveats. */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --fg: #1a2030; --muted: #5c6678; --line: #dde1e8;
+  --code: #2f5bd3; --code-soft: #e7edfc; --model: #b4561f; --model-soft: #fbeee5;
+  --good: #1f8a5b; --good-soft: #e3f4ec; --bad: #b8332f; --bad-soft: #fbe9e8; --track: #eceef2;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11141b; --surface: #191e28; --fg: #e5e8ef; --muted: #9aa3b4; --line: #2a3140;
+  --code: #7d9cff; --code-soft: #1e2944; --model: #f0995e; --model-soft: #3a2619;
+  --good: #4cc48d; --good-soft: #15302a; --bad: #f07a74; --bad-soft: #3a1d1c; --track: #232a36; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11141b; --surface: #191e28; --fg: #e5e8ef; --muted: #9aa3b4; --line: #2a3140;
+  --code: #7d9cff; --code-soft: #1e2944; --model: #f0995e; --model-soft: #3a2619;
+  --good: #4cc48d; --good-soft: #15302a; --bad: #f07a74; --bad-soft: #3a1d1c; --track: #232a36; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+.wrap { max-width: 900px; margin: 0 auto; padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 2.25rem; }
+header, section { display: grid; gap: .75rem; min-width: 0; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 600 2.1rem/1.15 var(--display); margin: 0; text-wrap: balance; }
+h2 { font: 600 1.35rem/1.25 var(--display); margin: 0; text-wrap: balance; }
+h3 { font: 600 1rem/1.3 var(--display); margin: 0; }
+p { margin: 0; max-width: 70ch; }
+.muted { color: var(--muted); }
+code { font: .86em var(--mono); background: var(--code-soft); padding: 0 .3em; border-radius: 4px; }
+.verdict { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.25rem; display: grid; gap: .6rem; }
+.verdict p { max-width: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.25rem; display: grid; gap: .55rem; }
+.row { display: grid; grid-template-columns: 11.5rem 1fr 3.6rem; gap: .75rem; align-items: center; }
+.row .name { font-size: 14px; font-weight: 500; }
+.row .name small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+.track { height: 16px; background: var(--track); border-radius: 8px; overflow: hidden; }
+.fill { height: 100%; border-radius: 8px; }
+.fill.code { background: var(--code); } .fill.model { background: var(--model); }
+.val { font: 500 13px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 560px) { .row { grid-template-columns: 1fr 3.4rem; } .row .name { grid-column: 1 / -1; } }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: .55rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 11.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+th.c, td.c { text-align: center; }
+.sys { white-space: nowrap; font-weight: 500; }
+.sys small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); white-space: normal; min-width: 12rem; }
+.k { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; }
+.k.code { color: var(--code); } .k.model { color: var(--model); }
+.pill { display: inline-block; font: 600 10.5px/1 var(--mono); padding: .28rem .4rem; border-radius: 5px; }
+.pass { color: var(--good); background: var(--good-soft); } .fail { color: var(--bad); background: var(--bad-soft); }
+.id { font: 500 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.q { min-width: 15rem; }
+.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.15rem; display: grid; gap: .45rem; min-width: 0; }
+.card ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .3rem; }
+@media (max-width: 680px) { .cols2 { grid-template-columns: 1fr; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Enterprise Intelligence Agent · framework benchmark · 2026-12-04</span>
+    <h1>The same agent on five frameworks</h1>
+    <p class="muted">20 golden questions. Same Claude models through the same gateway, same Postgres search, same access rules, same tools. Each framework is used the way it is meant to be used; only the orchestration differs.</p>
+  </header>
+
+  <div class="verdict">
+    <h3>Result</h3>
+    <p>The two frameworks where <b>code decides the steps</b> passed 19 and 20 of 20: LangGraph (our app) and LlamaIndex Workflows running the same steps. The three where <b>the model decides</b> which tool to call passed 13 (CrewAI), 10 (OpenAI Agents SDK) and 7 (no framework). The model-led runs were not unsafe; they stopped early, missed code files, answered questions they should have refused, and did not ask back on a vague question. LangGraph and LlamaIndex tie on quality and speed, so the choice between them comes down to the approval pause and chat memory, which LangGraph has built in.</p>
+  </div>
+
+  <section>
+    <h2>Questions passed</h2>
+    <div class="legend"><span><i style="background: var(--code)"></i>Code decides the steps</span><span><i style="background: var(--model)"></i>The model decides the steps</span></div>
+    <div class="chart" id="passchart"></div>
+  </section>
+
+  <section>
+    <h2>Side by side</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>System</th><th class="num">Passed</th><th class="num">Sources cited</th><th class="num">Answer or refuse right</th><th class="num">Read code*</th><th class="num">Avg time</th><th class="num">Reuse avg</th><th class="num">Tokens in / out</th></tr></thead>
+      <tbody id="sbs"></tbody>
+    </table></div>
+    <p class="muted">* Share of the 15 project questions where the run searched or read code. Sources cited = share of each question's expected files that the answer cited. No system cited a forbidden or invented source. Times are per question, end to end.</p>
+  </section>
+
+  <section>
+    <h2>Question by question</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Id</th><th>Question</th><th class="c">LangGraph</th><th class="c">LlamaIndex</th><th class="c">CrewAI</th><th class="c">Agents SDK</th><th class="c">No framework</th></tr></thead>
+      <tbody id="grid"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Where the model-led runs went wrong</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Question</th><th>What the code-driven graph does</th><th>What the model-led runs did</th></tr></thead>
+      <tbody>
+        <tr><td>GC-018 "Do we have the notification thing?"</td><td>A confidence gate in code turns a vague question into a clarifying question</td><td>All three answered anyway</td></tr>
+        <tr><td>GC-014 sabbatical policy (not in any document)</td><td>Evidence check finds nothing current and says so</td><td>All three answered as if a policy existed</td></tr>
+        <tr><td>GC-017 Is HR Portal's email delivery tested? · GC-020 the removed push module</td><td>Searches docs and code every time, so it finds the README, the sender and the changelog</td><td>Read some code, then said "could not find it" (the loop passed GC-020)</td></tr>
+        <tr><td>GC-013 "Our 2024 policy says 2 days. Still the rule?"</td><td>Keeps superseded versions and names them as replaced</td><td>Cited only the current policy, not the 2024 version asked about</td></tr>
+        <tr><td>GC-002, 003, 006, 007, 008 reuse and comparison</td><td>Reads each candidate's evidence files before comparing</td><td>Often answered from design documents and missed a code file (Agents SDK on all five, CrewAI on two)</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted">LangGraph's one miss this run (GC-016) is a known flaky case: the model read "where exactly is the backoff implemented" as unclear and the gate asked back. LlamaIndex, running the same steps, passed it in the same run.</p>
+  </section>
+
+  <section>
+    <h2>LangGraph or LlamaIndex?</h2>
+    <p>Both ran the same node functions, and both scored the same within one question and 0.1 s. What differs is what each gives for the rest of the product.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Need</th><th>LangGraph (shipped)</th><th>LlamaIndex Workflows (this port)</th></tr></thead>
+      <tbody>
+        <tr><td>Pause for a lead's approval, resume after a restart</td><td><code>interrupt()</code> + a Postgres checkpointer, built in and in use</td><td>Has human-in-the-loop events; saving a paused run to Postgres and resuming it would be our own code. Not ported</td></tr>
+        <tr><td>Compare candidates in parallel</td><td><code>Send</code> + a reducer</td><td>Events to a step with <code>num_workers</code> + <code>collect_events</code>. Ported, works</td></tr>
+        <tr><td>Merging step results into state</td><td>Reducers declared on the state</td><td>Done by hand (a small merge function in the port)</td></tr>
+        <tr><td>Chat memory across runs</td><td>The store, in use</td><td>Our own table. Not ported</td></tr>
+        <tr><td>Live step stream to the UI</td><td><code>stream_mode="updates"</code></td><td>Event streaming exists; not wired</td></tr>
+        <tr><td>Orchestration code</td><td>168 lines (<code>graph.py</code>)</td><td>113 lines, without the pause and memory</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted">So LlamaIndex would also have been a sound choice. LangGraph wins here on the pause-and-resume and memory it already gives us, not on answer quality.</p>
+  </section>
+
+  <section>
+    <h2>Speed and cost</h2>
+    <div class="cols2">
+      <div class="card">
+        <span class="k code">Code decides</span>
+        <ul>
+          <li>About 9 s on policy and "how does it work" questions, about 25 s on reuse.</li>
+          <li>2.3 model calls and about 15.5k tokens in per question, the same for both.</li>
+          <li>Parallel comparison matters: with the per-candidate calls run one after another, reuse questions with two or more candidates took 39.1 s instead of 25.8 s (earlier run, same day).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="k model">Model decides</span>
+        <ul>
+          <li>Agents SDK was fastest (11.5 s, 11.7k tokens) because it usually stopped after one or two searches.</li>
+          <li>CrewAI was slowest and used the most tokens (21.0 s, 27.6k in): two agents each re-read the context, and the writer works from the researcher's notes.</li>
+          <li>Faster answers here mostly meant less checking, not a better design.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>How to read this fairly</h2>
+    <div class="card">
+      <ul>
+        <li>One run per system. Model calls vary, so a single question can flip; LangGraph scored 20/20 in the run an hour earlier and 19/20 here.</li>
+        <li>The golden set was written alongside the graph, so its expected files suit a pipeline that always searches docs and code.</li>
+        <li>The LlamaIndex port reuses the graph's node functions and prompts, tuned over a week. The three model-led ports share one short prompt from the hand-written loop spike, and use the same four tools. A better prompt would close part of their gap, not the part where the model decides not to look.</li>
+        <li>CrewAI's token counts are its own estimates (about four characters per token, as it warns when the gateway gives no native count), and its call count is as CrewAI reports it.</li>
+        <li>CrewAI and the Agents SDK send sampling settings the gateway rejects by default, so they ran against a second gateway instance that ignores them. Same models, same machine. Their own telemetry and tracing were turned off.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Run it again</h2>
+    <p>From <code>backend/</code>: <code>uv run --with crewai --with openai-agents --with llama-index-core python ../evaluations/framework_benchmark.py --systems graph,llamaindex,openai_agents,crewai,raw_loop</code>. Ports are in <code>evaluations/frameworks/</code>. This report is from <code>framework_benchmark_20261204T181037.json</code>, about 30 minutes for all five; framework versions crewai 1.15.49, openai-agents 0.20.0, llama-index-core 0.14.26.</p>
+  </section>
+</div>
+
+<script>
+const SYS = [
+  { key: "graph", name: "LangGraph", note: "our app: one graph, code picks each step", kind: "code", pass: 19, cite: 94.1, refuse: 95, code: 86.7, avg: 16.3, reuse: 25.2, tin: 15801, tout: 2693 },
+  { key: "llamaindex", name: "LlamaIndex Workflows", note: "the same steps as events", kind: "code", pass: 20, cite: 100, refuse: 100, code: 93.3, avg: 16.2, reuse: 24.4, tin: 15504, tout: 2498 },
+  { key: "crewai", name: "CrewAI", note: "Researcher agent with tools + Writer agent", kind: "model", pass: 13, cite: 82.2, refuse: 80, code: 100, avg: 21.0, reuse: 25.6, tin: 27577, tout: 4360 },
+  { key: "openai_agents", name: "OpenAI Agents SDK", note: "one agent, model runs the tool loop", kind: "model", pass: 10, cite: 75.3, refuse: 80, code: 86.7, avg: 11.5, reuse: 13.7, tin: 11736, tout: 953 },
+  { key: "raw_loop", name: "No framework", note: "hand-written loop, model picks tools", kind: "model", pass: 7, cite: 63.3, refuse: 85, code: 40, avg: 13.4, reuse: 14.4, tin: 14111, tout: 871 },
+];
+const PASS = {"graph":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1],"llamaindex":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"openai_agents":[1,0,0,1,1,0,0,0,1,1,1,1,0,0,1,1,0,0,1,0],"crewai":[1,1,1,1,1,1,0,0,1,1,1,1,0,0,1,1,0,0,1,0],"raw_loop":[0,0,0,0,0,0,0,0,1,1,1,1,0,0,1,1,0,0,0,1]};
+const QS = ["Have we built a customer notification feature before?","Can Project B reuse Project A's email integration?","Is Project A's SMS integration reusable for Project B?","Do we already have retry with exponential backoff?","Compare delivery tracking in A with B's needs","Compare the authentication of Project A and B","Project B needs email, SMS, retry, tracking: reuse?","Can we reuse hr-portal's mailer for Project B?","Which systems depend on the notification service?","Why did we choose Redis for the retry queue?","How many days of annual leave do I get?","How many days per week can I work from home?","Our 2024 policy says 2 WFH days. Still the rule?","What is our sabbatical leave policy?","Show me Project A's retry code (no access)","Where exactly is the backoff implemented?","Is HR Portal's email delivery tested?","Do we have the notification thing?","What is the maximum number of retries?","Show me the push notification module"];
+const esc = s => s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const pill = ok => `<span class="pill ${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"}</span>`;
+document.getElementById("passchart").innerHTML = SYS.map(s =>
+  `<div class="row"><span class="name">${s.name}<small>${s.note}</small></span><div class="track"><div class="fill ${s.kind}" style="width:${s.pass * 5}%"></div></div><span class="val">${s.pass} / 20</span></div>`).join("");
+document.getElementById("sbs").innerHTML = SYS.map(s =>
+  `<tr><td class="sys"><span class="k ${s.kind}">${s.kind === "code" ? "code decides" : "model decides"}</span><br>${s.name}</td><td class="num">${s.pass} / 20</td><td class="num">${s.cite.toFixed(1)}%</td><td class="num">${s.refuse}%</td><td class="num">${s.code.toFixed(0)}%</td><td class="num">${s.avg.toFixed(1)} s</td><td class="num">${s.reuse.toFixed(1)} s</td><td class="num">${s.tin.toLocaleString("en-US")} / ${s.tout.toLocaleString("en-US")}</td></tr>`).join("");
+document.getElementById("grid").innerHTML = QS.map((q, i) =>
+  `<tr><td class="id">GC-${String(i + 1).padStart(3, "0")}</td><td class="q">${esc(q)}</td>${["graph","llamaindex","crewai","openai_agents","raw_loop"].map(k => `<td class="c">${pill(PASS[k][i])}</td>`).join("")}</tr>`).join("");
+</script>

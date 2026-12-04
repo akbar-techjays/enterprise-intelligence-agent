@@ -95,6 +95,7 @@ export const api = {
     stream("/api/v1/features/discover/stream", user, { project_id: projectId, requirement }, onStep, signal),
   chunk: (user: string, chunkId: string) => call<ChunkView>(`/api/v1/chunks/${chunkId}`, user),
   reviews: (user: string) => call<ReviewList>("/api/v1/reviews", user),
+  graph: (user: string) => call<AgentGraph>("/api/v1/graph", user),
   systems: (user: string) => call<SystemSummary[]>("/api/v1/systems", user),
   system: (user: string, project: string) => call<SystemDetail>(`/api/v1/systems/${project}`, user),
   review: (user: string, runId: string) => call<AgentResponse>(`/api/v1/reviews/${runId}`, user),
@@ -105,4 +106,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ decision, reason: reason.trim() || null }),
     }),
+};
+
+/** The agent's LangGraph graph, as GET /api/v1/graph returns it. */
+export type AgentGraph = {
+  nodes: { id: string; kind: "start" | "end" | "model" | "code" | "pause"; model?: string }[];
+  edges: { source: string; target: string; conditional: boolean }[];
 };
