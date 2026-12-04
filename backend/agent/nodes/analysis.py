@@ -22,10 +22,11 @@ from agent.confidence import BAND_ORDER, band_for, verdict
 from agent.llm import LLMRefusal, get_llm, llm_available
 from agent.projects import display_name
 from agent.prompts import COMPARE_SYSTEM, REVIEW_NOTE
-from agent.sources import SourcePack
+from agent.sources import SourcePack, hit_key
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
 
 REVIEW_DECISIONS = ("approved", "rejected", "needs_more_analysis")
+DESIGN_DOC_TYPES = {"prd", "architecture", "adr", "project_document", "readme", "release_notes", "api_spec"}
 
 log = logging.getLogger(__name__)
 
@@ -164,6 +165,7 @@ def _deterministic_comparison(candidates: list[dict], why: str = "no_llm") -> li
             "compatibility_questions": ["Stack, auth and data-model compatibility not yet verified"],
             "recommendation": "investigate",
             "rationale": FALLBACK_RATIONALE[why],
+            "fallback": True,
             "next_steps": ["Engineering review of the cited modules before any reuse decision"],
         }
         for c in candidates
@@ -199,8 +201,14 @@ def _evidence_reads(candidate: dict, state: EnterpriseAgentState, retriever) -> 
 
 def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict:
     candidates = state.get("candidates", [])
+    if candidates and not llm_available() and retriever is not None:
+        # No model to read code: give each candidate its own best-matching project documents as evidence.
+        for c in candidates:
+            seen = {hit_key(h) for h in c["sources"]}
+            c["sources"] += [h for h in retriever.search_project_docs(state["query"], state["access"], [c["project"]], k=3)
+                             if hit_key(h) not in seen]
     if not candidates or not llm_available():
-        return {"comparison_results": _deterministic_comparison(candidates),
+        return {"comparison_results": _deterministic_comparison(candidates), "candidates": candidates,
                 "trace": [{"node": "compare_implementations", "source": "rules", "results": len(candidates)}]}
 
     pack = SourcePack()
@@ -347,6 +355,11 @@ def generate_recommendation(state: EnterpriseAgentState) -> dict:
         evidence = [index[s] for s in sorted(used, key=lambda s: int(s[1:])) if s in index]
         evidence += [s["citation"] for s in cand["sources"]
                      if s.get("citation", {}).get("path") and "capabilities" in s]  # catalog evidence files
+        if comp.get("fallback"):  # no model wrote cited points: show the candidate's top documents instead
+            docs = [s["citation"] for s in cand["sources"]
+                    if "capabilities" not in s and s.get("citation", {}).get("path")
+                    and s["citation"].get("doc_type") in DESIGN_DOC_TYPES]
+            evidence += list({c["path"]: c for c in docs}.values())[:4]
         items.append(
             {
                 "project": cand["project"],
@@ -371,6 +384,9 @@ def generate_recommendation(state: EnterpriseAgentState) -> dict:
     items.sort(key=lambda c: (BAND_ORDER[c["confidence"]["band"]], -c["score"]))
     rec = {"requirement": state["query"], "requirement_summary": state.get("requirement_summary"),
            "verdict": verdict(items), "candidates": items}
+    if any(comps.get(i["project"], {}).get("fallback") for i in items):
+        # Without a model, also cite the requirement documents the match was made against.
+        rec["requirement_sources"] = [h["citation"] for h in _requirement_hits(state)[:2]]
     return {"recommendation": rec,
             "trace": [{"node": "generate_recommendation", "candidates": len(items), "guards_applied": len(guards),
                        "verdict": rec["verdict"]["band"]}]}

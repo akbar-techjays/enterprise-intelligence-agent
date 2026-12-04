@@ -83,9 +83,11 @@ def _keyword_baseline(query: str) -> QueryUnderstanding:
     else:
         intent = Intent.CLARIFICATION
 
+    # An explicit "have we built X before" names what to match on, so it is trusted more than a bare keyword.
+    explicit = intent == Intent.FEATURE_DISCOVERY and re.search(r"\b(have we|did we) (built|build|implemented)\b", q)
     return QueryUnderstanding(
         intent=intent,
-        confidence=0.6 if intent != Intent.CLARIFICATION else 0.3,
+        confidence=0.85 if explicit else 0.6 if intent != Intent.CLARIFICATION else 0.3,
         projects=projects,
         capabilities=caps,
         technologies=[],

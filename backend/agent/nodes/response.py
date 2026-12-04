@@ -120,6 +120,7 @@ def format_response(state: EnterpriseAgentState) -> dict:
         text, cites = _render_recommendation(rec, state.get("source_index", {}), review_line(state))
         # catalog evidence (file-level) is also returned so the UI can link every candidate's files
         catalog = [e for c in rec["candidates"] for e in c.get("evidence", []) if "source_id" not in e]
+        catalog += rec.get("requirement_sources", [])
         citations = cites + list({(e["path"], e.get("lines")): e for e in catalog}.values())
     elif answer:
         parts = [answer["text"]]

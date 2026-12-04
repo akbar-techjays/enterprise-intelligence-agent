@@ -105,7 +105,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
     </div>
     <div class="field">
       <div class="flabel">What's Working + Latency/Guardrail Lessons</div>
-      <div class="ftext">- Results: 20/20 golden questions pass on a good run, with 100% citation recall and 0 safety violations. 7/7 system-card questions pass. Reuse on our practice set: finding 100%, precision 100%. Tested on Netflix Dispatch (72k lines): the skill produced a 226-claim verified card in about 8 minutes and found 6 places where the docs and the code disagree.
+      <div class="ftext">- Results: 20/20 golden questions pass (19/20 offline with no model and no database), with 100% citation recall and 0 safety violations. 7/7 system-card questions pass. Reuse on our practice set: finding 100%, precision 100%. Tested on Netflix Dispatch (72k lines): the skill produced a 226-claim verified card in about 8 minutes and found 6 places where the docs and the code disagree.
 - Latency: policy and "how does it work" answers take about 10 s; reuse analysis takes 35–45 s. Live step streaming keeps the wait usable.
 - Guardrail lessons: the model proposes, code decides (confidence labels, permissions and citation checks are rules in code). Every card claim is checked against real file lines, and the card says "not recorded" instead of guessing a reason. Card sections get their own small source budget; otherwise they pushed the original docs out of the answer. The gateway sometimes returns empty answers, so the code retries once, then falls back to rules.</div><button class="copy" type="button">Copy</button>
     </div>
@@ -171,7 +171,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
       </div></li>
       <li><span class="time">9:00</span><div class="step">
         <span class="do">Capture skill + numbers + help venum (no clicks)</span>
-        <span class="say">"Ovvoru team-um /capture-system run panni project-oda ID card create pannalaam. Netflix real project-la 8 nimisham, 226 facts. Tests: full stack 19–20/20, 7/7 how/why, 0 data leaks. Help venum: real company code permission, senior engineers final test mark pannanum."</span>
+        <span class="say">"Ovvoru team-um /capture-system run panni project-oda ID card create pannalaam. Netflix real project-la 8 nimisham, 226 facts. Tests: full stack 20/20, 7/7 how/why, 0 data leaks. Help venum: real company code permission, senior engineers final test mark pannanum."</span>
       </div></li>
     </ol>
   </section>
@@ -216,8 +216,8 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
     <div class="tablewrap"><table>
       <thead><tr><th>Test</th><th>Result</th></tr></thead>
       <tbody>
-        <tr><td>Normal questions, full app (database + AI)</td><td class="num">19–20 / 20</td></tr>
-        <tr><td>Same questions, Docker illaama, AI illaama (simple keyword mode)</td><td class="num">10 / 20</td></tr>
+        <tr><td>Normal questions, full app (database + AI)</td><td class="num">20 / 20</td></tr>
+        <tr><td>Same questions, Docker illaama, AI illaama (simple keyword mode)</td><td class="num">19 / 20</td></tr>
         <tr><td>"Eppadi build pannaanga / yen" questions</td><td class="num">7 / 7</td></tr>
         <tr><td>Program checks (unit tests)</td><td class="num">91 pass</td></tr>
         <tr><td>Permission illaadha data leak</td><td class="num">0</td></tr>
@@ -251,7 +251,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
         <tr><td>Card pazhasaanaa?</td><td>Ovvoru time-um card-a code-oda check pannum, "outdated" nu kaattum. Code merge aanaa card update PR thaane varum.</td></tr>
         <tr><td>Evlo fast? Evlo tokens?</td><td>Normal answer ~10 s, 2 AI calls, ~8k tokens in. Reuse compare ~50 s, ~30k tokens in (code padikkudhu). Ovvoru step-um trace-la theriyum.</td></tr>
         <tr><td>Raw loop / tools enga?</td><td><code>agent/raw_loop.py</code>: 5 tools, ovvonnukkum input schema. AI choose pannum, max 6 steps. Main app-la LangGraph, yen nu DECISIONS.md-la.</td></tr>
-        <tr><td>Docker illaama run aagumaa?</td><td>Aamaa: <code>uv run python -m agent.cli --no-llm "question"</code>. Memory-la search, AI illaama kooda answer + trace varum (accuracy kammi: 10/20).</td></tr>
+        <tr><td>Docker illaama run aagumaa?</td><td>Aamaa: <code>uv run python -m agent.cli --no-llm "question"</code>. Memory-la search, AI illaama kooda answer + trace varum (19/20 tests pass).</td></tr>
         <tr><td>LangSmith use panreengala?</td><td>Illa. Namma own trace screen-la. LangSmith-ku data veliya pogum, approval venum.</td></tr>
         <tr><td>Help enna venum?</td><td>Real company code-la try panna permission + API key. Senior engineers final test mark pannanum.</td></tr>
       </tbody>

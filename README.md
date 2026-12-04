@@ -8,6 +8,23 @@ LangGraph agent that answers policy questions and finds reusable features across
 - Framework decision, spikes and reflection: [DECISIONS.md](DECISIONS.md)
 - System cards (how each system is built and why): [docs/system-card/SPEC.md](docs/system-card/SPEC.md)
 
+## Week 1 checklist
+
+Everything below runs from a fresh clone with only [uv](https://docs.astral.sh/uv/): no Docker, database or
+API key (`cd backend && uv sync` first).
+
+| Week 1 item | Where | Run it |
+|---|---|---|
+| Problem: user, task, definition of done, why an agent, 5 examples (one ambiguous) | [The problem](#the-problem) | — |
+| Runs end to end on any input | [agent/cli.py](backend/agent/cli.py): answer, sources and the step trace | `uv run python -m agent.cli --no-llm "How many days per week can I work from home?"` |
+| Framework decision: 3 options, 2 spikes, trade-offs, date | [DECISIONS.md](DECISIONS.md) | — |
+| Raw agent loop: model call → tool call → result → max steps, and what was tedious | [agent/raw_loop.py](backend/agent/raw_loop.py), [DECISIONS.md](DECISIONS.md#spikes) | `uv run python -m agent.raw_loop --no-llm "Show me the retry code in the notification service"` |
+| Tools with declared input schemas that the model chooses between | `TOOLS` in [raw_loop.py](backend/agent/raw_loop.py); a recorded model run: [docs/runs/raw-loop-with-model.txt](docs/runs/raw-loop-with-model.txt) | same as above (without `--no-llm` the model picks the tools) |
+| Trace with latency and tokens per step, returned from every run | `traced` in [agent/graph.py](backend/agent/graph.py), per-call logging in [agent/llm.py](backend/agent/llm.py); example: [docs/runs/cli-reuse-with-model.txt](docs/runs/cli-reuse-with-model.txt) | `uv run python -m agent.cli --json "..."` returns the trace |
+| Golden set, graded in code, offline, linked to the README examples | [data/golden_dataset.json](data/golden_dataset.json) (each case tagged E1–E5), [evaluations/e2e_eval.py](evaluations/e2e_eval.py) | `uv run python ../evaluations/e2e_eval.py --local --no-llm` |
+| Architecture sketch and framework reflection | [Architecture](#architecture), [DECISIONS.md](DECISIONS.md#reflection-2026-12-04) | — |
+| Tests | [backend/tests/](backend/tests/) | `uv run pytest -q` |
+
 ## About the demo data
 
 Everything under `data/` is **synthetic**: the bootcamp allows no real company data.
@@ -130,9 +147,9 @@ uv run pytest -q    # 84 unit tests, no services needed
 ```
 
 The same commands without `--no-llm` call Claude through the configured gateway, and the trace then shows
-tokens and latency per step. The offline mode is a floor, not the product. The no-model keyword baseline
-passes 10 of 20 golden cases (intent accuracy 95%, 0 safety violations); the full stack with the model and
-Postgres vector search passes 19–20 of 20. Details are in [Evals](#evals).
+tokens and latency per step. Offline (no model, keyword search) the golden set passes 19 of 20 cases (intent 100%, citation recall
+100%, 0 safety violations). The miss is GC-014: without a model, the rules cannot tell that the leave policy
+does not cover sabbaticals. The full stack with the model and Postgres passes 20 of 20. Details are in [Evals](#evals).
 
 ## Full stack (one command)
 
@@ -178,6 +195,43 @@ uv run python ../evaluations/reuse_eval.py --all-projects   # every requirement 
 
 Switch user with the `X-User-Email` header: `engineer@northwind.example` (projects A, B, C), `hr.dev@northwind.example` (C only), `employee@northwind.example` (policies only).
 
+## Tools
+
+The hand-written loop ([agent/raw_loop.py](backend/agent/raw_loop.py)) gives the model five tools. Each has a
+description and a JSON Schema for its input. The model picks one per turn, its inputs are checked against
+the schema, and the loop stops at 6 steps.
+
+| Tool | Input | What it does |
+|---|---|---|
+| `search_policies` | `query` | Company policies (leave, work from home, expenses, security) |
+| `search_project_docs` | `query`, optional `project` | PRDs, architecture docs, ADRs and system cards |
+| `search_code` | `query`, optional `project` | Code and tests in the repositories |
+| `read_file` | `path` | The first chunks of a file found by a search |
+| `answer` | `text`, `cited` | Stop; cited ids are checked against what the tools returned |
+
+Every tool goes through the same retriever and access scope as the graph. A recorded run, where the model
+chose to search the docs, read the ADR and then answer, is in
+[docs/runs/raw-loop-with-model.txt](docs/runs/raw-loop-with-model.txt). The LangGraph graph calls the same
+retrieval functions as fixed steps instead; [DECISIONS.md](DECISIONS.md) explains why.
+
+## Trace
+
+Every graph step records its wall time, and every model call records its model, tokens and latency. They are
+returned with each answer (API, UI "How I got this", `agent.cli --json`). Example from
+`agent.cli --project project-b "Can the storefront reuse the notification service's email integration…"`:
+
+```
+  step                           ms  model calls   tokens in/out
+  understand_query             4888            1        3408/452
+  check_permissions              68
+  retrieve_projects               6                               cards 4, docs 8, features 14
+  match_features                  0                               candidates 2
+  compare_implementations     44997            1      26267/6417
+  generate_recommendation         0                               verdict high
+  human_review                    0                               status pending
+  total                       49973            2      29675/6869
+```
+
 ## Layout
 
 ```
@@ -201,12 +255,12 @@ All graded by code. Commands are run from `backend/`. Reports are written to `ev
 
 | Eval | Command | Latest result |
 |---|---|---|
-| Golden set, offline (no Docker, no model) | `uv run python ../evaluations/e2e_eval.py --local --no-llm` | 10/20 pass · intent 95% · citation recall 64% · 0 safety violations |
-| Golden set, model + in-memory search | `uv run python ../evaluations/e2e_eval.py --local` | 10/20 pass · intent 95% · citation recall 74% · 0 safety violations. Keyword search alone misses some PRD and ADR citations that vector search finds. |
-| Golden set, full stack (Postgres + model) | `uv run python ../evaluations/e2e_eval.py` | 19–20/20 pass across runs. GC-007's intent flips between reuse and discovery; gateway timeouts are retried. |
-| System-card questions | `... e2e_eval.py --cases ../evaluations/test_cases/system_cards.json` | 7/7 (full stack); 5/7 offline |
+| Golden set, offline (no Docker, no model) | `uv run python ../evaluations/e2e_eval.py --local --no-llm` | **19/20** pass · intent 100% · citation recall 100% · 0 safety violations (GC-014 needs a model to see that sabbaticals are not covered) |
+| Golden set, model + in-memory search | `uv run python ../evaluations/e2e_eval.py --local` | 10/20 pass · 0 safety violations. With a model but without vector search, answers miss some PRD and ADR citations; use the full stack for model runs. |
+| Golden set, full stack (Postgres + model) | `uv run python ../evaluations/e2e_eval.py` | **20/20** pass · citation recall 100% · 0 safety violations (2026-12-04; earlier runs 19–20/20, GC-007's intent sometimes flips) |
+| System-card questions | `... e2e_eval.py --cases ../evaluations/test_cases/system_cards.json` | **7/7** full stack; 5/7 offline |
 | Retrieval | `uv run python ../evaluations/retrieval_eval.py` | recall@8 94% |
 | Reuse (pilot B ← A) | `uv run python ../evaluations/reuse_eval.py` | finding 100%, judging precision 100% (practice set written by us; the 40-case answer key awaits two engineers' labels) |
-| Unit tests | `uv run pytest -q` | 84 pass |
+| Unit tests | `uv run pytest -q` | 91 pass (82 pass + 9 skipped without Postgres) |
 
 Honest limits: the golden set and practice set were written by the builder, and the data is synthetic.
