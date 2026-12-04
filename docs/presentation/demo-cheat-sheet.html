@@ -100,21 +100,21 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
     </div>
     <div class="field">
       <div class="flabel">Real-Time Use Case &amp; Architecture (2 bullets)</div>
-      <div class="ftext">- An enterprise knowledge agent that answers "how does X work, why was it built that way, and can we reuse it?" across projects. Every answer is cited to code or docs, and every reuse suggestion waits for the owning team's approval. A shareable Claude Code skill (/capture-system) writes a verified "system card" per repo: architecture, decisions, limits, diagrams, and where docs and code disagree. A GitHub Action keeps each card current on every merge.
-- Next.js UI with live step streaming → FastAPI → one LangGraph workflow of 15 nodes, only 3 of which call the model (Claude Haiku and Sonnet). Search is hybrid keyword + vector on Postgres/pgvector. The run pauses with interrupt() and a Postgres checkpointer for the requesting team lead's approval, then resumes. Every step is traced with time and tokens. A hand-written tool loop (5 tools with schemas, max 6 steps) is kept as the comparison that led to choosing LangGraph (DECISIONS.md).</div><button class="copy" type="button">Copy</button>
+      <div class="ftext">- Enterprise knowledge agent for a company with many projects. It answers "what is the policy?", "how does this system work and why?" and "have we built this before, can we reuse it?" with every claim cited to docs or code (file and lines). It refuses projects the user cannot see, and says "not recorded" instead of guessing. A shareable Claude Code skill (/capture-system) writes a verified "system card" per repo (architecture, decisions, limits, diagrams, docs-vs-code mismatches), and a GitHub Action keeps it current on every merge.
+- Next.js UI with live step streaming → FastAPI → one LangGraph graph of 15 nodes, only 3 of which call Claude (Haiku to understand, Sonnet to compare and answer). Routing, permissions, evidence checks and confidence labels are plain code. Search is hybrid keyword + vector on Postgres/pgvector, or an in-memory index offline. A reuse suggestion pauses with interrupt() and a Postgres checkpointer until the requesting team's lead approves, then resumes.</div><button class="copy" type="button">Copy</button>
     </div>
     <div class="field">
       <div class="flabel">What's Working + Latency/Guardrail Lessons</div>
-      <div class="ftext">- Results: 20/20 golden questions pass (19/20 offline with no model and no database), with 100% citation recall and 0 safety violations. 7/7 system-card questions pass. Reuse on our practice set: finding 100%, precision 100%. Tested on Netflix Dispatch (72k lines): the skill produced a 226-claim verified card in about 8 minutes and found 6 places where the docs and the code disagree.
-- Latency: policy and "how does it work" answers take about 10 s; reuse analysis takes 35–45 s. Live step streaming keeps the wait usable.
-- Guardrail lessons: the model proposes, code decides (confidence labels, permissions and citation checks are rules in code). Every card claim is checked against real file lines, and the card says "not recorded" instead of guessing a reason. Card sections get their own small source budget; otherwise they pushed the original docs out of the answer. The gateway sometimes returns empty answers, so the code retries once, then falls back to rules.</div><button class="copy" type="button">Copy</button>
+      <div class="ftext">- Results: 18–20/20 golden questions with the full stack (100% citation recall, 0 safety violations); 19/20 offline with no model and no database; 7/7 system-card questions; reuse finding 100% and precision 100% on our practice set. On Netflix Dispatch (72k lines) the skill wrote a card in ~8 min with 226 verified claims and found 6 docs-vs-code mismatches. 93 tests.
+- Latency: ~10 s for policy and "how does it work" questions (2 model calls, ~13k tokens in); ~45 s for a reuse comparison (~30k tokens). Every step is traced with time and tokens.
+- Guardrail lessons: the model proposes, code decides. Citations are checked, every card claim is checked against real file lines, and "not recorded" beats a guess. Card sections needed their own small source budget, or they pushed the original docs out of answers. A silent fallback bug (the model answered with a project's name instead of its id, so its comparison was dropped) taught us to label every fallback. Empty gateway replies are retried once, then fall back to rules.</div><button class="copy" type="button">Copy</button>
     </div>
     <div class="field">
       <div class="flabel">Where You Need Help / Blockers</div>
-      <div class="ftext">- Two senior engineers to label the 40-requirement answer key.
+      <div class="ftext">- Two senior engineers to label the 40-requirement answer key (reuse precision so far is measured on our own practice set).
 - Approval and an API key to run the capture skill and CI on real company repos; tested only on synthetic and public repos so far.
-- A real developer to test the "why" interview step.
-- SubAPI gateway timeouts and rate limits during long runs.</div><button class="copy" type="button">Copy</button>
+- A real developer to try the "why" interview step of the skill.
+- The model occasionally misreads the intent of two questions (GC-007, GC-016); SubAPI timeouts and rate limits on long runs.</div><button class="copy" type="button">Copy</button>
     </div>
   </section>
 
