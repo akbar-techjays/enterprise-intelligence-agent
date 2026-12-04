@@ -20,9 +20,11 @@ from pydantic import BaseModel
 from agent.capabilities import normalize_capabilities, tag_words
 from agent.confidence import BAND_ORDER, band_for, verdict
 from agent.llm import LLMRefusal, get_llm, llm_available
-from agent.prompts import COMPARE_SYSTEM
+from agent.prompts import COMPARE_SYSTEM, REVIEW_NOTE
 from agent.sources import SourcePack
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
+
+REVIEW_DECISIONS = ("approved", "rejected", "needs_more_analysis")
 
 log = logging.getLogger(__name__)
 
@@ -208,9 +210,11 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
             f"capability_evidence: {json.dumps(facts)}\n"
             f"feature_records: {json.dumps(records)}\n</candidate>"
         )
+    note = (state.get("human_feedback") or "").strip()
     prompt = (
         f"<requirement>\n{state['query']}\n</requirement>\n"
-        f"Requirement source ids: {', '.join(req_ids) or 'none (use the requirement text only)'}\n\n"
+        + (REVIEW_NOTE.format(note=note.replace("</reviewer_note>", "")) if note else "")
+        + f"Requirement source ids: {', '.join(req_ids) or 'none (use the requirement text only)'}\n\n"
         + "\n".join(blocks)
         + f"\n\n<sources>\n{pack.render()}\n</sources>"
     )
@@ -359,5 +363,40 @@ def generate_recommendation(state: EnterpriseAgentState) -> dict:
 
 
 def human_review(state: EnterpriseAgentState) -> dict:
-    """Week 1: mark as pending. Week 2: replace with langgraph `interrupt()` + checkpointer."""
-    return {"review_status": "pending", "trace": [{"node": "human_review", "status": "pending"}]}
+    """Assign the review. The owner of the source project (the one whose code would be reused) reviews it.
+
+    The requester still sees the recommendation straight away, marked as a draft (option B): what waits for
+    the owner is the reuse decision, not the answer. "No strong match" suggests no reuse, so nothing needs
+    approving."""
+    verdict_ = (state.get("recommendation") or {}).get("verdict") or {}
+    previous = state.get("review") or {}
+    if not verdict_.get("project"):
+        review = {"required": False, "reason": "No reuse was suggested, so there is nothing to approve."}
+        return {"review_status": "not_required", "review": review,
+                "trace": [{"node": "human_review", "status": "not_required"}]}
+    review = {"required": True, "project": verdict_["project"], "verdict": verdict_.get("label"),
+              "round": previous.get("round", 0) + 1}
+    return {"review_status": "pending", "review": review,
+            "trace": [{"node": "human_review", "status": "pending", "reviewer": f"owner of {verdict_['project']}",
+                       "round": review["round"]}]}
+
+
+def await_review(state: EnterpriseAgentState) -> dict:
+    """Pause the run until the source project's owner decides (LangGraph interrupt; the state is checkpointed).
+
+    The API resumes it with {"decision", "reason", "reviewer"}; who may decide is checked there, before resuming.
+    approved / rejected end the run; needs_more_analysis sends the reviewer's note back to the comparison."""
+    from langgraph.types import interrupt
+
+    review = state.get("review") or {}
+    answer = interrupt({"project": review.get("project"), "verdict": review.get("verdict"), "round": review.get("round")})
+    decision = answer.get("decision")
+    if decision not in REVIEW_DECISIONS:
+        raise ValueError(f"unknown review decision {decision!r}")
+    reason = (answer.get("reason") or "").strip() or None
+    entry = {"round": review.get("round"), "decision": decision, "reason": reason, "reviewer": answer.get("reviewer")}
+    out = {"review_status": decision, "review": {**review, **entry}, "review_history": [entry],
+           "trace": [{"node": "await_review", "decision": decision, "round": review.get("round")}]}
+    if decision == "needs_more_analysis":
+        out["human_feedback"] = reason
+    return out

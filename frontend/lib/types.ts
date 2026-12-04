@@ -90,7 +90,38 @@ export type AgentResponse = {
   latency_ms: number;
   details: AnswerDetails | null;
   trace: TraceStep[];
+  review?: ReviewInfo | null;
 };
+
+export type ReviewStatus = "pending" | "approved" | "rejected" | "deciding" | "not_required";
+export type ReviewDecisionKind = "approved" | "rejected" | "needs_more_analysis";
+
+export type ReviewInfo = {
+  run_id: string;
+  status: ReviewStatus;
+  project: string;
+  owners: { name: string; email: string }[];
+  requester: string;
+  requested_project: string | null;
+  can_review: boolean;
+  history: { decision: ReviewDecisionKind; reason: string | null; reviewer: string; at: string }[];
+  created_at: string;
+};
+
+export type ReviewListItem = {
+  run_id: string;
+  requirement: string;
+  status: ReviewStatus;
+  review_project: string;
+  requested_project: string | null;
+  verdict: string | null;
+  requester: string;
+  mine: boolean;
+  to_review: boolean;
+  created_at: string;
+};
+
+export type ReviewList = { owned_projects: string[]; items: ReviewListItem[] };
 
 export type Project = { id: string; name: string; domain: string; description?: string };
 export type DevUser = { email: string; role: string; name?: string | null; projects?: string[] };

@@ -77,7 +77,20 @@ docker exec -e PGOPTIONS="-c client_min_messages=warning" eia-postgres psql -q -
    ALTER TABLE features ADD COLUMN IF NOT EXISTS dependencies TEXT[] NOT NULL DEFAULT '{}'; \
    ALTER TABLE features ADD COLUMN IF NOT EXISTS owner TEXT; \
    ALTER TABLE features ADD COLUMN IF NOT EXISTS location JSONB; \
-   ALTER TABLE features ADD COLUMN IF NOT EXISTS unit TEXT CHECK (unit IN ('module','endpoint'));" >/dev/null
+   ALTER TABLE features ADD COLUMN IF NOT EXISTS unit TEXT CHECK (unit IN ('module','endpoint')); \
+   ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS requested_project TEXT; \
+   ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS review_project TEXT; \
+   ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS review_status TEXT; \
+   INSERT INTO users (id, organization_id, email, display_name, role) VALUES \
+     ('00000000-0000-0000-0000-00000000e0a1', '00000000-0000-0000-0000-000000000001', 'notifications.lead@northwind.example', 'Notification Platform Lead', 'tech_lead'), \
+     ('00000000-0000-0000-0000-00000000e0b1', '00000000-0000-0000-0000-000000000001', 'storefront.lead@northwind.example', 'Storefront Lead', 'tech_lead'), \
+     ('00000000-0000-0000-0000-00000000e0c1', '00000000-0000-0000-0000-000000000001', 'hr.lead@northwind.example', 'HR Platform Lead', 'tech_lead') \
+     ON CONFLICT (email) DO NOTHING; \
+   INSERT INTO project_members (project_id, user_id, access) VALUES \
+     ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000e0a1', 'admin'), \
+     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000e0b1', 'admin'), \
+     ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000e0c1', 'admin') \
+     ON CONFLICT DO NOTHING;" >/dev/null
 ok "Postgres ready"
 
 bold "3/6 LLM gateway (SubAPI on :$LLM_PORT)"

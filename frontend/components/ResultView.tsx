@@ -127,7 +127,9 @@ export function ResultView({ res, onAsk }: { res: AgentResponse; onAsk?: (q: str
       </Callout>
     );
   } else if (kind === "recommendation" && res.recommendation) {
-    main = <RecommendationView rec={res.recommendation} reviewStatus={res.review_status} onCite={cite} onOpenFile={setOpen} />;
+    main = (
+      <RecommendationView rec={res.recommendation} reviewStatus={res.review_status} review={res.review} onCite={cite} onOpenFile={setOpen} />
+    );
   } else {
     main = (
       <div className="space-y-3">

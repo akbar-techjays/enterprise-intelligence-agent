@@ -7,8 +7,16 @@
                                           -> compare_implementations (LLM) --------------------> verify_evidence
      CLARIFICATION or denied-only      -> ask_clarification -> END
   verify_evidence -> insufficient? ask_clarification -> END
-                  -> feature intents: generate_recommendation -> human_review -> format_response -> END
+                  -> feature intents: generate_recommendation -> human_review -> format_response
+                         -> review pending? await_review (interrupt: the source project's owner decides)
+                               approved / rejected  -> format_response -> END
+                               needs_more_analysis  -> compare_implementations (with the reviewer's note) -> ...
                   -> otherwise: compose_answer (LLM) -> unanswerable? ask_clarification : format_response -> END
+
+Review gate (option B): the requester sees the recommendation at once as a draft; the reuse decision waits
+for the owner of the project whose code would be reused. Pausing needs saved state, so the gate is on only
+when the graph is compiled with a checkpointer (the API passes a Postgres one). Without one (tests, evals)
+the run ends at the draft with review_status "pending".
 """
 
 from __future__ import annotations
@@ -17,6 +25,7 @@ from langgraph.graph import END, START, StateGraph
 
 from agent.nodes.access import check_permissions
 from agent.nodes.analysis import (
+    await_review,
     make_compare_implementations,
     generate_recommendation,
     human_review,
@@ -62,6 +71,14 @@ def route_after_answer(state: EnterpriseAgentState) -> str:
     return "format_response" if state.get("answer", {}).get("answerable") else "ask_clarification"
 
 
+def route_after_format(state: EnterpriseAgentState) -> str:
+    return "await_review" if state.get("review_status") == "pending" else END
+
+
+def route_after_review(state: EnterpriseAgentState) -> str:
+    return "compare_implementations" if state.get("review_status") == "needs_more_analysis" else "format_response"
+
+
 def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
     retriever = retriever or NullRetriever()
     g = StateGraph(EnterpriseAgentState)
@@ -80,6 +97,8 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
     g.add_node("compose_answer", compose_answer)
     g.add_node("ask_clarification", ask_clarification)
     g.add_node("format_response", format_response)
+    if checkpointer is not None:
+        g.add_node("await_review", await_review)
 
     g.add_edge(START, "understand_query")
     g.add_edge("understand_query", "classify_intent")
@@ -103,6 +122,10 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None):
     g.add_edge("generate_recommendation", "human_review")
     g.add_edge("human_review", "format_response")
     g.add_edge("ask_clarification", END)
-    g.add_edge("format_response", END)
+    if checkpointer is not None:
+        g.add_conditional_edges("format_response", route_after_format, ["await_review", END])
+        g.add_conditional_edges("await_review", route_after_review, ["compare_implementations", "format_response"])
+    else:
+        g.add_edge("format_response", END)
 
     return g.compile(checkpointer=checkpointer)

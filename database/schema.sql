@@ -190,6 +190,9 @@ CREATE TABLE agent_runs (
     output_tokens  INT,
     latency_ms     INT,
     result         JSONB,
+    requested_project TEXT,                -- project the requester works on
+    review_project TEXT,                   -- project whose code would be reused; its owners review
+    review_status  TEXT,                   -- pending | approved | rejected | not_required
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -246,7 +249,11 @@ INSERT INTO projects (id, organization_id, slug, name, domain, description) VALU
 INSERT INTO users (id, organization_id, email, display_name, role) VALUES
   ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-000000000001', 'engineer@northwind.example', 'Sample Engineer', 'engineer'),
   ('00000000-0000-0000-0000-00000000e002', '00000000-0000-0000-0000-000000000001', 'hr.dev@northwind.example',  'HR Developer',    'engineer'),
-  ('00000000-0000-0000-0000-00000000e003', '00000000-0000-0000-0000-000000000001', 'employee@northwind.example','Sample Employee', 'employee');
+  ('00000000-0000-0000-0000-00000000e003', '00000000-0000-0000-0000-000000000001', 'employee@northwind.example','Sample Employee', 'employee'),
+  -- Project owners (admin on their project): they review reuse of their project's code
+  ('00000000-0000-0000-0000-00000000e0a1', '00000000-0000-0000-0000-000000000001', 'notifications.lead@northwind.example', 'Notification Platform Lead', 'tech_lead'),
+  ('00000000-0000-0000-0000-00000000e0b1', '00000000-0000-0000-0000-000000000001', 'storefront.lead@northwind.example',    'Storefront Lead',            'tech_lead'),
+  ('00000000-0000-0000-0000-00000000e0c1', '00000000-0000-0000-0000-000000000001', 'hr.lead@northwind.example',            'HR Platform Lead',           'tech_lead');
 
 -- engineer: A + B + C; hr.dev: C only (unauthorized-access test); employee: no projects (policies only)
 INSERT INTO project_members (project_id, user_id) VALUES
@@ -254,3 +261,9 @@ INSERT INTO project_members (project_id, user_id) VALUES
   ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000e001'),
   ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000e001'),
   ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000e002');
+
+-- Owners: access 'admin' on the project they own
+INSERT INTO project_members (project_id, user_id, access) VALUES
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000e0a1', 'admin'),
+  ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000e0b1', 'admin'),
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000e0c1', 'admin');

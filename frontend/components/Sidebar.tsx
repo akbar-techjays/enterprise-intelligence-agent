@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, ChevronsUpDown, Layers, MessageSquare, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
+import { Check, ChevronsUpDown, ClipboardCheck, Layers, MessageSquare, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
+import { api } from "@/lib/api";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -125,13 +126,33 @@ function ago(ts: number) {
   return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
 
+/** Reviews waiting for this user as a project owner; refreshed on user change, navigation and every 30s. */
+function useWaitingReviews() {
+  const { user } = useUser();
+  const pathname = usePathname();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const load = () =>
+      api
+        .reviews(user)
+        .then((l) => setCount(l.items.filter((i) => i.to_review && i.status === "pending").length))
+        .catch(() => setCount(0));
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [user, pathname]);
+  return count;
+}
+
 export function Sidebar({ onClose }: { onClose?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const { chats, active, newChat, openChat, deleteChat } = useChat();
+  const waiting = useWaitingReviews();
   const nav = [
-    { href: "/", label: "Ask", icon: MessageSquare },
-    { href: "/discover", label: "Find reusable work", icon: Layers },
+    { href: "/", label: "Ask", icon: MessageSquare, badge: 0 },
+    { href: "/discover", label: "Find reusable work", icon: Layers, badge: 0 },
+    { href: "/reviews", label: "Reuse reviews", icon: ClipboardCheck, badge: waiting },
   ];
 
   return (
@@ -176,7 +197,12 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
               }`}
             >
               <n.icon className="h-4 w-4" />
-              {n.label}
+              <span className="flex-1">{n.label}</span>
+              {n.badge > 0 && (
+                <span className="rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white" aria-label={`${n.badge} waiting for you`}>
+                  {n.badge}
+                </span>
+              )}
             </Link>
           );
         })}

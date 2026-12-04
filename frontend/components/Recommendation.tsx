@@ -1,7 +1,8 @@
 "use client";
 
-import { ChevronRight, Clock, Copy as CopyIcon, FileCode2, Globe, Package, Server, ShieldAlert, type LucideIcon } from "lucide-react";
-import type { Candidate, Citation, Confidence, FeatureRecord, Point, Recommendation } from "@/lib/types";
+import { CheckCircle2, ChevronRight, Clock, Copy as CopyIcon, XCircle, FileCode2, Globe, Package, Server, ShieldAlert, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import type { Candidate, Citation, Confidence, FeatureRecord, Point, Recommendation, ReviewInfo } from "@/lib/types";
 import { CiteChip, fileName } from "./Sources";
 import { Badge, StatusBadge, STATUS_LABEL, type Tone } from "./ui";
 import { useUser } from "./UserContext";
@@ -303,14 +304,61 @@ function CandidateCard({
   );
 }
 
+function ReviewBanner({ status, review }: { status: string; review?: ReviewInfo | null }) {
+  const { projectName } = useUser();
+  const owner = review ? `${review.owners.map((o) => o.name).join(", ") || "the owner"} (owner of ${projectName(review.project)})` : "the source project's owner";
+  const last = review?.history.at(-1);
+  const link = review && (
+    <Link href={`/reviews?run=${review.run_id}`} className="ml-1 font-medium underline underline-offset-2">
+      Open review
+    </Link>
+  );
+  if (status === "approved")
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>
+          <strong>Approved for reuse</strong> by {last?.reviewer ?? owner}.{last?.reason ? ` “${last.reason}”` : ""}
+          {link}
+        </span>
+      </div>
+    );
+  if (status === "rejected")
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
+        <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>
+          <strong>Reuse rejected</strong> by {last?.reviewer ?? owner}.{last?.reason ? ` “${last.reason}”` : ""} Don&apos;t build on this code.
+          {link}
+        </span>
+      </div>
+    );
+  if (status !== "pending" && status !== "deciding") return null;
+  const asked = last?.decision === "needs_more_analysis";
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+      <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+      <span>
+        <strong>Draft, waiting for review by {owner}.</strong>{" "}
+        {asked
+          ? `Updated after ${last!.reviewer} asked: “${last!.reason}”.`
+          : "You can read it now. The reuse decision waits for the owner of the code."}
+        {link}
+      </span>
+    </div>
+  );
+}
+
 export function RecommendationView({
   rec,
   reviewStatus,
+  review,
   onCite,
   onOpenFile,
 }: {
   rec: Recommendation;
   reviewStatus: string;
+  review?: ReviewInfo | null;
   onCite: (id: string) => void;
   onOpenFile: (c: Citation) => void;
 }) {
@@ -323,14 +371,7 @@ export function RecommendationView({
       ) : (
         <p className="text-sm text-zinc-500">No matching work found in projects you can access.</p>
       )}
-      {reviewStatus === "pending" && (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          <Clock className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            <strong>Waiting for engineering review.</strong> This is a suggestion backed by evidence, not an approved reuse decision.
-          </span>
-        </div>
-      )}
+      <ReviewBanner status={review?.status ?? reviewStatus} review={review} />
       {rec.candidates.length > 0 && <Matrix candidates={rec.candidates} />}
       {rec.requirement_summary && (
         <details className="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900">

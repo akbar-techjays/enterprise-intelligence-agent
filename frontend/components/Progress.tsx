@@ -16,7 +16,8 @@ export const STEP_LABEL: Record<string, string> = {
   verify_evidence: "Checked the evidence behind each source",
   compose_answer: "Wrote the answer with citations",
   generate_recommendation: "Built the recommendation",
-  human_review: "Queued for engineering review",
+  human_review: "Sent to the source project's owner for review",
+  await_review: "Owner's review decision received",
   ask_clarification: "Prepared a reply",
   format_response: "Prepared the final answer",
 };

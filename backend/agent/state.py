@@ -65,11 +65,13 @@ class EnterpriseAgentState(TypedDict, total=False):
     recommendation: dict
     clarification_required: bool
     clarification_question: str | None
-    review_status: str  # not_required | pending | approved | rejected
-    human_feedback: str | None
+    review_status: str  # not_required | pending | approved | rejected | needs_more_analysis
+    review: dict  # {required, project (whose owner reviews), round, decision, reason, reviewer}
+    human_feedback: str | None  # the reviewer's note when they ask for more analysis
     final_response: str
     citations: list[dict]
 
     # --- harness / observability ---
     trace: Annotated[list[dict], operator.add]
     errors: Annotated[list[str], operator.add]
+    review_history: Annotated[list[dict], operator.add]  # every review decision, in order

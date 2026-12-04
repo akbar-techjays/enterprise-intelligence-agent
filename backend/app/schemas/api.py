@@ -25,3 +25,9 @@ class AgentResponse(BaseModel):
     latency_ms: int = 0
     details: dict | None = None  # structured parts for the UI: kind, text, conflicts, open_questions, ...
     trace: list[dict]
+    review: dict | None = None  # reuse review: run_id, status, project, owners, can_review, history
+
+
+class ReviewDecision(BaseModel):
+    decision: str = Field(description="approved | rejected | needs_more_analysis")
+    reason: str | None = Field(default=None, max_length=2000)

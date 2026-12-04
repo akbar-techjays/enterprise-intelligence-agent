@@ -52,7 +52,24 @@ def _points(points: list) -> list[str]:
     return out
 
 
-def _render_recommendation(rec: dict, index: dict) -> tuple[str, list[dict]]:
+def review_line(state: EnterpriseAgentState) -> str:
+    """The status line under a recommendation, from the review state."""
+    status = state.get("review_status")
+    review = state.get("review") or {}
+    owner = f"the owner of {review.get('project')}" if review.get("project") else "the source project's owner"
+    by = review.get("reviewer") or owner
+    reason = f" Reason: {review['reason']}" if review.get("reason") else ""
+    if status == "approved":
+        return f"Status: approved for reuse by {by}.{reason}"
+    if status == "rejected":
+        return f"Status: rejected by {by}. Do not reuse this.{reason}"
+    if status == "not_required":
+        return "Status: no reuse suggested, so no review is needed."
+    again = f" (round {review['round']}, after the reviewer asked for more analysis)" if review.get("round", 1) > 1 else ""
+    return f"Status: draft, waiting for review by {owner}{again}. Nothing here is approved for reuse yet."
+
+
+def _render_recommendation(rec: dict, index: dict, status_line: str) -> tuple[str, list[dict]]:
     lines = []
     if rec.get("requirement_summary"):
         lines += [f"Requirement: {rec['requirement_summary']}", ""]
@@ -82,7 +99,7 @@ def _render_recommendation(rec: dict, index: dict) -> tuple[str, list[dict]]:
             lines.append("   Open questions:")
             lines += [f"     - {q}" for q in c["compatibility_questions"]]
         lines.append("")
-    lines.append("Status: pending engineering review. Nothing here is approved for reuse yet.")
+    lines.append(status_line)
 
     used = sorted({s for c in rec["candidates"] for k in ("similarities", "gaps", "risks")
                    for p in c.get(k, []) if isinstance(p, dict) for s in p.get("source_ids", [])},
@@ -97,7 +114,7 @@ def format_response(state: EnterpriseAgentState) -> dict:
     rec = state.get("recommendation")
     answer = state.get("answer")
     if rec:
-        text, cites = _render_recommendation(rec, state.get("source_index", {}))
+        text, cites = _render_recommendation(rec, state.get("source_index", {}), review_line(state))
         # catalog evidence (file-level) is also returned so the UI can link every candidate's files
         catalog = [e for c in rec["candidates"] for e in c.get("evidence", []) if "source_id" not in e]
         citations = cites + list({(e["path"], e.get("lines")): e for e in catalog}.values())

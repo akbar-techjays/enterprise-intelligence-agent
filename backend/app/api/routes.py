@@ -3,18 +3,22 @@ from __future__ import annotations
 import json
 import logging
 import time
+import uuid
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from langgraph.types import Command
 from sqlalchemy import text
 
 from agent.graph import build_graph
 from agent.state import AccessScope
 from agent.tools.pg_retriever import PgRetriever
 from app.core.auth import DEV_USERS, current_access
+from app.core.checkpoint import make_checkpointer
 from app.core.db import get_engine, index_ready
-from app.schemas.api import AgentResponse, AssistantQuery, FeatureDiscoveryRequest
+from app.schemas.api import AgentResponse, AssistantQuery, FeatureDiscoveryRequest, ReviewDecision
+from app.services import reviews
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1")
@@ -29,9 +33,9 @@ FALLBACK_PROJECTS = [
 @lru_cache
 def get_graph():
     # Postgres retriever when the index is populated (`uv run python -m ingestion`), else the
-    # empty retriever so the API still starts. Week 2: pass a Postgres checkpointer.
+    # empty retriever so the API still starts. The checkpointer lets a reuse run pause for review.
     if index_ready():
-        return build_graph(PgRetriever(get_engine()))
+        return build_graph(PgRetriever(get_engine()), checkpointer=make_checkpointer())
     log.warning("No indexed knowledge found; run `uv run python -m ingestion`. Using NullRetriever.")
     return build_graph()
 
@@ -59,8 +63,9 @@ def _details(out: dict) -> dict:
     }
 
 
-def _response(out: dict, latency_ms: int) -> AgentResponse:
+def _response(out: dict, latency_ms: int, review: dict | None = None) -> AgentResponse:
     return AgentResponse(
+        review=review,
         intent=out.get("intent", "UNKNOWN"),
         answer=out.get("final_response", ""),
         clarification_required=out.get("clarification_required", False),
@@ -79,10 +84,31 @@ def _state(query: str, access: AccessScope, project: str | None) -> dict:
     return {"query": query, "access": access, "requested_project": project, "trace": []}
 
 
+def _config(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def _paused(thread_id: str) -> bool:
+    graph = get_graph()
+    return graph.checkpointer is not None and bool(graph.get_state(_config(thread_id)).next)
+
+
+def _finish(query: str, access: AccessScope, thread_id: str, out: dict, latency_ms: int) -> AgentResponse:
+    """Build the response; a run paused for review is recorded so its source project's owner can decide."""
+    res = _response(out, latency_ms)
+    if out.get("review_status") == "pending" and _paused(thread_id):
+        result = res.model_dump(exclude={"review"})
+        with get_engine().begin() as conn:
+            run_id = reviews.record_run(conn, access, thread_id, query, out, result)
+            res.review = reviews.get_run(conn, access, run_id)["review"]
+    return res
+
+
 def _run(query: str, access: AccessScope, project: str | None) -> AgentResponse:
     start = time.perf_counter()
-    out = get_graph().invoke(_state(query, access, project))
-    return _response(out, int((time.perf_counter() - start) * 1000))
+    thread_id = uuid.uuid4().hex
+    out = get_graph().invoke(_state(query, access, project), _config(thread_id))
+    return _finish(query, access, thread_id, out, int((time.perf_counter() - start) * 1000))
 
 
 def _sse(event: str, data: dict | str) -> str:
@@ -94,16 +120,21 @@ def _stream(query: str, access: AccessScope, project: str | None):
     """Server-sent events: one `step` per graph node as it finishes, then `result` (or `error`)."""
     start = time.perf_counter()
     final: dict = {}
+    thread_id = uuid.uuid4().hex
     try:
-        for mode, chunk in get_graph().stream(_state(query, access, project), stream_mode=["updates", "values"]):
+        for mode, chunk in get_graph().stream(_state(query, access, project), _config(thread_id),
+                                              stream_mode=["updates", "values"]):
             if mode == "updates":
                 for node, update in chunk.items():
+                    if node == "__interrupt__":  # paused for review; reported in the result
+                        continue
                     info = (update or {}).get("trace", [{}])
                     yield _sse("step", {"node": node, "info": info[-1] if info else {},
                                         "elapsed_ms": int((time.perf_counter() - start) * 1000)})
             else:
                 final = chunk
-        yield _sse("result", _response(final, int((time.perf_counter() - start) * 1000)).model_dump())
+        yield _sse("result", _finish(query, access, thread_id, final,
+                                     int((time.perf_counter() - start) * 1000)).model_dump())
     except Exception as exc:  # surface the failure to the UI instead of a dropped connection
         log.exception("stream failed")
         yield _sse("error", {"message": f"{type(exc).__name__}: {exc}"[:500]})
@@ -210,3 +241,51 @@ def discover_features(body: FeatureDiscoveryRequest, access: AccessScope = Depen
     if body.project_id not in access["project_ids"]:
         raise HTTPException(status_code=403, detail=f"No access to {body.project_id}")
     return _run(_discover_query(body.requirement), access, body.project_id)
+
+
+# --------------------------------------------------------------------------- reuse reviews (option B)
+
+def _review_call(fn):
+    try:
+        return fn()
+    except reviews.ReviewError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.get("/reviews")
+def list_reviews(access: AccessScope = Depends(current_access)):
+    """Reuse reviews this user requested, and those waiting for them as a project owner."""
+    with get_engine().connect() as conn:
+        return reviews.list_runs(conn, access)
+
+
+@router.get("/reviews/{run_id}")
+def get_review(run_id: str, access: AccessScope = Depends(current_access)):
+    with get_engine().connect() as conn:
+        return _review_call(lambda: reviews.get_run(conn, access, run_id))
+
+
+@router.post("/reviews/{run_id}/decision")
+def decide_review(run_id: str, body: ReviewDecision, access: AccessScope = Depends(current_access)):
+    """The source project's owner decides. The paused graph resumes: approved / rejected finish the run,
+    needs_more_analysis re-runs the comparison with the owner's note and waits for review again."""
+    with get_engine().begin() as conn:
+        row = _review_call(lambda: reviews.claim(conn, access, run_id, body.decision, body.reason))
+        reviewer = conn.execute(text("SELECT display_name FROM users WHERE id = :u"), {"u": access["user_id"]}).scalar()
+    start = time.perf_counter()
+    try:
+        out = get_graph().invoke(
+            Command(resume={"decision": body.decision, "reason": body.reason, "reviewer": reviewer}),
+            _config(row["thread_id"]),
+        )
+    except Exception as exc:
+        with get_engine().begin() as conn:
+            reviews.release(conn, run_id)
+        log.exception("resuming review %s failed", run_id)
+        raise HTTPException(status_code=502, detail=f"The agent could not continue: {type(exc).__name__}") from exc
+    paused = _paused(row["thread_id"])
+    res = _response(out, int((time.perf_counter() - start) * 1000))
+    with get_engine().begin() as conn:
+        reviews.save_decision(conn, access, run_id, body.decision, body.reason, out,
+                              res.model_dump(exclude={"review"}), paused)
+        return reviews.get_run(conn, access, run_id)
