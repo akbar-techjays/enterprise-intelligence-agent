@@ -42,7 +42,7 @@ function detail(s: StepEvent): string | null {
     case "retrieve_policies":
       return `${i.hits} passages`;
     case "retrieve_projects":
-      return `${i.docs} passages, ${i.features} catalog features`;
+      return `${i.cards ? `${i.cards} system card sections, ` : ""}${i.docs} passages, ${i.features} catalog features`;
     case "search_github":
       return `${i.hits} code passages`;
     case "match_features":

@@ -1,0 +1,53 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8a74051..37c6a80 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,8 @@
+ # Changelog
+ 
++## 2.2.0 — unreleased
++- Add bulk sending through Kafka (`POST /v1/notifications/bulk`).
++
+ ## 2.1.1 — unreleased
+ - Fix: the MailPost webhook returned 500 for an event that did not fit the
+   message's status (e.g. `delivered` while still `queued`). It now returns 409;
+diff --git a/pyproject.toml b/pyproject.toml
+index fd1521b..21818ca 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -9,6 +9,7 @@ dependencies = [
+     "pydantic>=2.6",
+     "httpx>=0.27",
+     "redis>=5.0",
++    "kafka-python>=2.0",
+     "jinja2>=3.1",
+     "psycopg[binary]>=3.1",
+ ]
+diff --git a/src/notifications/api.py b/src/notifications/api.py
+index 2867e03..a1c3e72 100644
+--- a/src/notifications/api.py
++++ b/src/notifications/api.py
+@@ -120,3 +120,23 @@ def mailpost_webhook(payload: dict) -> None:
+         raise HTTPException(status_code=400, detail=str(exc))
+     except UnknownMessage:
+         raise HTTPException(status_code=404, detail="unknown message id")
++
++
++class BulkRequest(BaseModel):
++    channel: Literal["email", "sms"]
++    template: str
++    recipients: list[str]
++
++
++@app.post("/v1/notifications/bulk", status_code=202)
++def send_bulk(req: BulkRequest, caller: str = Depends(require_api_key)) -> dict:
++    """Publish one job per recipient to Kafka; the bulk consumer feeds them into the normal queue."""
++    from kafka import KafkaProducer
++
++    producer = KafkaProducer(bootstrap_servers=os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"))
++    topic = os.environ.get("KAFKA_BULK_TOPIC", "notifications.bulk")
++    for to in req.recipients:
++        producer.send(topic, json.dumps({"channel": req.channel, "to": to, "template": req.template,
++                                         "caller": caller}).encode())
++    producer.flush()
++    return {"queued": len(req.recipients), "topic": topic}

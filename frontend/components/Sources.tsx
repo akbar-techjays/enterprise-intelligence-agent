@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
 import type { ChunkView, Citation } from "@/lib/types";
 import { Badge, ErrorBox, type Tone } from "./ui";
@@ -13,6 +15,7 @@ const KIND: Record<string, { label: string; tone: Tone; group: string }> = {
   decision: { label: "Decision record", tone: "gray", group: "Project documents" },
   dependency: { label: "Config", tone: "gray", group: "Code & tests" },
   documentation: { label: "Document", tone: "amber", group: "Project documents" },
+  system_card: { label: "System card", tone: "blue", group: "Project documents" },
 };
 const DOC_LABEL: Record<string, string> = {
   prd: "Product requirements",
@@ -203,7 +206,8 @@ export function SourceViewer({ citation, onClose }: { citation: Citation | null;
       : null);
   const k = kindOf(citation);
 
-  return (
+  // Portal to <body>: an animated ancestor (the answer's fade-in) would otherwise trap this fixed panel inside it.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[2px]" onClick={onClose}>
       <aside
         role="dialog"
@@ -218,6 +222,10 @@ export function SourceViewer({ citation, onClose }: { citation: Citation | null;
               {citation.source_id && <span className="font-mono text-xs text-indigo-700 dark:text-indigo-300">{citation.source_id}</span>}
               <Badge tone={k.tone}>{sourceLabel(citation)}</Badge>
               {citation.project && <Badge>{shortProject(citation.project)}</Badge>}
+              {citation.card_state && citation.card_state !== "current" && (
+                <Badge tone="amber">Card {citation.card_state}: code changed since it was written</Badge>
+              )}
+              {citation.card_status === "draft" && <Badge>Not yet reviewed by the owner</Badge>}
               {citation.status === "superseded" && (
                 <Badge tone="red">Superseded{citation.superseded_by ? ` by ${citation.superseded_by}` : ""}</Badge>
               )}
@@ -228,6 +236,11 @@ export function SourceViewer({ citation, onClose }: { citation: Citation | null;
               {citation.lines ? ` · lines ${citation.lines}` : ""}
             </div>
             {citation.section && <div className="mt-0.5 text-xs text-zinc-500">Section: {citation.section}</div>}
+            {citation.doc_type === "system_card" && citation.project && (
+              <Link href={`/systems?project=${citation.project}`} className="mt-1 inline-block text-xs font-medium text-indigo-700 underline underline-offset-2 dark:text-indigo-300">
+                Open the full system card with diagrams
+              </Link>
+            )}
             <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-zinc-500">
               {citation.version && <span>Version {citation.version}</span>}
               {citation.effective_date && <span>Effective {citation.effective_date}</span>}
@@ -261,13 +274,14 @@ export function SourceViewer({ citation, onClose }: { citation: Citation | null;
               {chunk.content.split("\n").map((line, i) => (
                 <div key={i} className="flex">
                   <span className="mr-4 w-8 shrink-0 select-none text-right text-zinc-400">{start + i}</span>
-                  <code className="whitespace-pre">{line}</code>
+                  <code className={citation.doc_type === "system_card" ? "whitespace-pre-wrap break-words" : "whitespace-pre"}>{line}</code>
                 </div>
               ))}
             </pre>
           )}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

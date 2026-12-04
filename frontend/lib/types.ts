@@ -18,6 +18,8 @@ export type Citation = {
   path_in_repo?: string;
   chunk_id?: string;
   branch?: string;
+  card_state?: "current" | "stale" | "broken";
+  card_status?: "draft" | "reviewed";
 };
 
 export type Point = { point: string; source_ids: string[] } | string;
@@ -122,6 +124,55 @@ export type ReviewListItem = {
 };
 
 export type ReviewList = { owned_projects: string[]; items: ReviewListItem[] };
+
+export type CardSource = "code" | "doc" | "developer" | "not_recorded";
+export type CardEvidence = { path: string; lines: string; quote: string };
+export type CardClaim = { text: string; source: CardSource; evidence?: CardEvidence[]; by?: string | null };
+export type CardState = "current" | "stale" | "broken";
+export type Coverage = Record<CardSource, number>;
+
+export type SystemCardData = {
+  source: { commit_sha: string | null; generated_at: string; generator: string; status: "draft" | "reviewed"; reviewed_by?: string | null; reviewed_at?: string | null };
+  system: { name: string; repo: string; project_id: string; owner?: string | null; summary: CardClaim; consumers?: CardClaim[] };
+  components: { name: string; responsibility: CardClaim }[];
+  runtime?: { name: string; what: CardClaim }[];
+  flows: { name: string; steps: { step: CardClaim }[] }[];
+  diagrams?: { title: string; source: string; derived_from?: CardEvidence[] }[];
+  stack: { tech: string; used_for: CardClaim; why: CardClaim }[];
+  decisions: { title: string; problem: CardClaim; options?: string[]; choice: CardClaim; why: CardClaim; consequences?: CardClaim[]; status?: string }[];
+  configuration?: { name: string; value?: string | null; meaning: CardClaim }[];
+  limits?: CardClaim[];
+  security?: CardClaim[];
+  drift?: { topic: string; docs_say: CardClaim; code_says: CardClaim; impact: string }[];
+  reusable_pieces?: { name: string; unit: string; reuse_type: string; usage: string; location: CardEvidence }[];
+  open_questions?: string[];
+  not_covered?: string[];
+};
+
+export type SystemSummary = {
+  project: string;
+  project_name: string;
+  name: string;
+  repo: string;
+  summary: string;
+  state: CardState;
+  status: "draft" | "reviewed";
+  generated_at: string;
+  coverage: Coverage;
+  drift: number;
+  open_questions: number;
+  diagrams: number;
+};
+
+export type SystemDetail = {
+  project: string;
+  project_name: string;
+  state: CardState;
+  problems: string[];
+  indexed_at: string | null;
+  coverage: Coverage;
+  card: SystemCardData;
+};
 
 export type Project = { id: string; name: string; domain: string; description?: string };
 export type DevUser = { email: string; role: string; name?: string | null; projects?: string[] };

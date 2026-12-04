@@ -34,6 +34,9 @@ class FixtureRetriever:
     def search_project_docs(self, query, access, projects=None, k=8):
         return []
 
+    def search_cards(self, query, access, projects=None, k=4):
+        return []
+
     def search_code(self, query, access, projects=None, k=8):
         return []
 

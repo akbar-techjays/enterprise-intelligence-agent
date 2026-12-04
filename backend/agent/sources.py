@@ -14,7 +14,7 @@ SOURCE_CHARS = 1600
 MARKER = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
 
 _ATTRS = ("path", "project", "doc_type", "evidence_type", "section", "lines", "version", "effective_date",
-          "status", "superseded_by", "commit_sha")
+          "status", "superseded_by", "commit_sha", "card_state", "card_status")
 
 
 def hit_key(hit: dict) -> tuple:

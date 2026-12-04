@@ -289,3 +289,53 @@ def decide_review(run_id: str, body: ReviewDecision, access: AccessScope = Depen
         reviews.save_decision(conn, access, run_id, body.decision, body.reason, out,
                               res.model_dump(exclude={"review"}), paused)
         return reviews.get_run(conn, access, run_id)
+
+
+# --------------------------------------------------------------------------- system cards (Phase D)
+
+def _card_rows(access: AccessScope, project: str | None = None):
+    with get_engine().connect() as conn:
+        return conn.execute(
+            text("""SELECT p.slug, p.name AS project_name, d.title, d.commit_sha, d.indexed_at, d.metadata
+                    FROM documents d JOIN projects p ON p.id = d.project_id
+                    WHERE d.organization_id = :o AND d.doc_type = 'system_card' AND d.status = 'current'
+                      AND p.slug = ANY(:s) AND (CAST(:p AS text) IS NULL OR p.slug = :p)
+                    ORDER BY p.slug"""),
+            {"o": access["organization_id"], "s": access["project_ids"], "p": project},
+        ).mappings().all()
+
+
+def _coverage(card: dict) -> dict:
+    from knowledge.system_card import SystemCard, coverage
+
+    return coverage(SystemCard.model_validate(card))
+
+
+@router.get("/systems")
+def list_systems(access: AccessScope = Depends(current_access)):
+    """System cards for the projects this user can read."""
+    out = []
+    for r in _card_rows(access):
+        m = r["metadata"]
+        card = m["card"]
+        out.append({"project": r["slug"], "project_name": r["project_name"], "name": card["system"]["name"],
+                    "repo": m.get("repo"), "summary": card["system"]["summary"].get("text"),
+                    "state": m.get("card_state"), "status": m.get("card_status"),
+                    "generated_at": m.get("card_generated_at"), "coverage": _coverage(card),
+                    "drift": len(card.get("drift", [])), "open_questions": len(card.get("open_questions", [])),
+                    "diagrams": len(card.get("diagrams", []))})
+    return out
+
+
+@router.get("/systems/{project}")
+def get_system(project: str, access: AccessScope = Depends(current_access)):
+    """One project's system card with its state at the last indexing. 404 when missing or not readable."""
+    rows = _card_rows(access, project)
+    if not rows:
+        raise HTTPException(status_code=404, detail="No system card for this project")
+    r = rows[0]
+    m = r["metadata"]
+    return {"project": r["slug"], "project_name": r["project_name"], "state": m.get("card_state"),
+            "problems": m.get("card_problems", []), "repo_url": m.get("repo_url"),
+            "indexed_at": r["indexed_at"].isoformat() if r["indexed_at"] else None,
+            "coverage": _coverage(m["card"]), "card": m["card"]}

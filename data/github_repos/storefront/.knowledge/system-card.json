@@ -1,0 +1,1161 @@
+{
+  "card_version": "1.0",
+  "source": {
+    "commit_sha": null,
+    "files_digest": "fc7c92ada78bc2889288926a86be07635668a2c6c5fd3e9b516dfdc1f27c6108",
+    "generated_at": "2026-12-04",
+    "generator": "capture-system skill",
+    "status": "draft",
+    "reviewed_by": null,
+    "reviewed_at": null
+  },
+  "system": {
+    "name": "Storefront API (E-commerce Platform, Project B)",
+    "repo": "storefront",
+    "project_id": "project-b",
+    "owner": null,
+    "summary": {
+      "text": "A multi-tenant Fastify HTTP API with one business endpoint, POST /v1/checkout: it verifies the caller's RS256 bearer token, prices the cart, adds tax, authorizes payment through a payment gateway and publishes order.created and order.paid events. Today it only runs in local development mode, with in-process stand-ins for the identity provider, payment gateway and event bus.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/server.ts",
+          "lines": "51-58",
+          "quote": "app.post(\"/v1/checkout\""
+        },
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "1-4",
+          "quote": "Checkout: price the cart, compute tax, authorize payment"
+        },
+        {
+          "path": "src/server.ts",
+          "lines": "77-80",
+          "quote": "Only local development mode exists so far"
+        }
+      ],
+      "by": null
+    },
+    "consumers": [
+      {
+        "text": "Which clients (web shop, mobile app, other services) call the checkout API is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "HTTP server (src/server.ts)",
+      "responsibility": {
+        "text": "Builds the Fastify app from injected dependencies (token verifier config, payment gateway, event publisher, tax rate), maps errors to 400/401/402/403/500, serves GET /health and POST /v1/checkout, and adds GET /dev/token and GET /dev/events in dev mode. main() starts it only when STOREFRONT_DEV=1.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "29-35",
+            "quote": "export interface ServerDeps"
+          },
+          {
+            "path": "src/server.ts",
+            "lines": "40-47",
+            "quote": "app.setErrorHandler"
+          },
+          {
+            "path": "src/server.ts",
+            "lines": "60-70",
+            "quote": "if (deps.dev) {"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Token verification (src/auth/jwt.ts)",
+      "responsibility": {
+        "text": "Verifies Bearer JWTs with jose (RS256 only, issuer and audience checked) against a key set that defaults to the AuthHarbor JWKS, turns the claims into a Principal (subject, tenant_id, scopes), and enforces a required scope (403 when missing).",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "47-66",
+            "quote": "export async function verifyAccessToken("
+          },
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "38-45",
+            "quote": "export function principalFromClaims"
+          },
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "68-72",
+            "quote": "throw new AuthError(`missing scope ${scope}`, 403);"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Checkout (src/checkout/checkout.ts)",
+      "responsibility": {
+        "text": "Prices the cart in cents, computes tax with one rate, builds the order for the caller's tenant, publishes order.created, authorizes payment through the PaymentGateway interface, then marks the order paid and publishes order.paid. Defines the PaymentGateway and EventPublisher interfaces that the real or stand-in services implement.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/checkout/checkout.ts",
+            "lines": "47-74",
+            "quote": "export async function checkout("
+          },
+          {
+            "path": "src/checkout/checkout.ts",
+            "lines": "14-20",
+            "quote": "export interface PaymentGateway {"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Local stand-ins (src/dev/local.ts)",
+      "responsibility": {
+        "text": "Local-development replacements for AuthHarbor, PayLane and EventStream: an in-process RS256 token issuer, a sandbox gateway that approves every payment except tok_declined, and an in-memory event list.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dev/local.ts",
+            "lines": "1-4",
+            "quote": "Local-development stand-ins for the external services"
+          },
+          {
+            "path": "src/dev/local.ts",
+            "lines": "36-42",
+            "quote": "if (paymentToken === \"tok_declined\")"
+          },
+          {
+            "path": "src/dev/local.ts",
+            "lines": "44-50",
+            "quote": "export class MemoryEventPublisher"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Generated orders client (src/generated/orders-client.ts)",
+      "responsibility": {
+        "text": "Generated by openapi-generator from orders-api.yaml: a fetch client for an external orders API (getOrder, listOrders). No other file in src imports it.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/generated/orders-client.ts",
+            "lines": "1-2",
+            "quote": "Code generated by openapi-generator from orders-api.yaml"
+          },
+          {
+            "path": "src/generated/orders-client.ts",
+            "lines": "11",
+            "quote": "export class OrdersApiClient"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Package entry (src/index.ts)",
+      "responsibility": {
+        "text": "Re-exports the auth and checkout modules so they can be imported as a package.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/index.ts",
+            "lines": "1-3",
+            "quote": "Package entry point: re-exports only."
+          }
+        ],
+        "by": null
+      }
+    }
+  ],
+  "flows": [
+    {
+      "name": "Checking out a cart",
+      "steps": [
+        {
+          "step": {
+            "text": "The caller sends POST /v1/checkout with an Authorization: Bearer token and a JSON body of items (sku, unitPriceCents, quantity) and a paymentToken.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/server.ts",
+                "lines": "20-27",
+                "quote": "const CheckoutBody = z.object({"
+              },
+              {
+                "path": "src/server.ts",
+                "lines": "52",
+                "quote": "verifyAccessToken(req.headers.authorization, deps.auth)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The token is verified (RS256, issuer, audience). A missing or invalid token, or one without sub or tenant_id, returns 401.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/auth/jwt.ts",
+                "lines": "51-53",
+                "quote": "throw new AuthError(\"missing bearer token\");"
+              },
+              {
+                "path": "src/auth/jwt.ts",
+                "lines": "56-60",
+                "quote": "algorithms: [\"RS256\"],"
+              },
+              {
+                "path": "src/auth/jwt.ts",
+                "lines": "33",
+                "quote": "public readonly status = 401"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The token must carry the checkout scope, otherwise 403.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/server.ts",
+                "lines": "53",
+                "quote": "requireScope(principal, \"checkout\");"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The body is validated with zod; a bad body (for example an empty items list) returns 400. A quantity of 0 or less is rejected by priceCart, also 400.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/server.ts",
+                "lines": "42",
+                "quote": "if (err instanceof z.ZodError) return reply.status(400)"
+              },
+              {
+                "path": "src/checkout/checkout.ts",
+                "lines": "38",
+                "quote": "if (i.quantity <= 0) throw new CheckoutError"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The subtotal is the sum of unitPriceCents x quantity; tax is subtotal x TAX_RATE rounded to the cent; the order gets a random UUID, the tenant and customer from the token, and status created.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/checkout/checkout.ts",
+                "lines": "43-45",
+                "quote": "return Math.round(subtotalCents * taxRate);"
+              },
+              {
+                "path": "src/checkout/checkout.ts",
+                "lines": "58-66",
+                "quote": "tenantId: principal.tenantId,"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "order.created is published with the whole order, before payment is attempted.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/checkout/checkout.ts",
+                "lines": "67",
+                "quote": "await events.publish(\"order.created\", { ...order });"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The gateway authorizes the total for the tenant with the payment token. In dev mode a declined payment raises PaymentDeclinedError, which returns 402.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/checkout/checkout.ts",
+                "lines": "69",
+                "quote": "await gateway.authorize(order.tenantId, order.totalCents, paymentToken)"
+              },
+              {
+                "path": "src/server.ts",
+                "lines": "44",
+                "quote": "PaymentDeclinedError) return reply.status(402)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "On success the order becomes paid with the gateway's authorization id, order.paid is published with only orderId and tenantId, and the API answers 201 with the order.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/checkout/checkout.ts",
+                "lines": "70-73",
+                "quote": "await events.publish(\"order.paid\""
+              },
+              {
+                "path": "src/server.ts",
+                "lines": "57",
+                "quote": "return reply.status(201).send(order);"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Running locally",
+      "steps": [
+        {
+          "step": {
+            "text": "npm run dev builds with tsc and starts dist/server.js with STOREFRONT_DEV=1. Without STOREFRONT_DEV=1 the server prints an error and exits with code 1.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "package.json",
+                "lines": "12",
+                "quote": "STOREFRONT_DEV=1 node dist/server.js"
+              },
+              {
+                "path": "src/server.ts",
+                "lines": "77-80",
+                "quote": "process.exit(1);"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "main() creates a fresh RS256 key pair for the local issuer, an in-memory event publisher and the sandbox gateway, and listens on HOST:PORT (default 127.0.0.1:3100).",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/server.ts",
+                "lines": "81-86",
+                "quote": "const issuer = await createLocalIssuer();"
+              },
+              {
+                "path": "src/dev/local.ts",
+                "lines": "18",
+                "quote": "await generateKeyPair(\"RS256\")"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "GET /dev/token mints a one-hour token; sub, tenant and scope can be set by query parameters (defaults shopper-1, tenant-acme, checkout). GET /dev/events returns every event published so far.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/server.ts",
+                "lines": "62-69",
+                "quote": "sub: q.sub ?? \"shopper-1\""
+              },
+              {
+                "path": "src/dev/local.ts",
+                "lines": "29",
+                "quote": ".setExpirationTime(\"1h\")"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    }
+  ],
+  "diagrams": [
+    {
+      "title": "Architecture",
+      "kind": "mermaid",
+      "source": "flowchart LR\n  caller[\"Caller\"] -- \"POST /v1/checkout<br/>Bearer JWT\" --> server[\"server.ts (Fastify)\"]\n  server -- \"verifyAccessToken, requireScope\" --> auth[\"auth/jwt.ts (jose)\"]\n  auth -. \"default key set\" .-> jwks[\"AuthHarbor JWKS\"]\n  auth -. \"dev mode key set\" .-> issuer[\"dev/local.ts<br/>local RS256 issuer\"]\n  server -- \"checkout()\" --> co[\"checkout/checkout.ts\"]\n  co -- \"authorize\" --> gw[\"PaymentGateway<br/>dev: SandboxPaymentGateway\"]\n  co -- \"order.created, order.paid\" --> ev[\"EventPublisher<br/>dev: MemoryEventPublisher\"]\n  server -- \"GET /dev/events\" --> ev\n  server -- \"GET /dev/token\" --> issuer\n",
+      "derived_from": [
+        {
+          "path": "src/server.ts",
+          "lines": "51-58",
+          "quote": "const order = await checkout(principal"
+        },
+        {
+          "path": "src/auth/jwt.ts",
+          "lines": "11",
+          "quote": "createRemoteJWKSet(new URL(\".well-known/jwks.json\""
+        },
+        {
+          "path": "src/server.ts",
+          "lines": "81-85",
+          "quote": "gateway: new SandboxPaymentGateway()"
+        },
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "67-72",
+          "quote": "events.publish(\"order.created\""
+        }
+      ]
+    },
+    {
+      "title": "Checkout request",
+      "kind": "mermaid",
+      "source": "sequenceDiagram\n  participant C as Caller\n  participant S as server.ts\n  participant A as auth/jwt.ts\n  participant K as checkout.ts\n  participant E as EventPublisher\n  participant G as PaymentGateway\n  C->>S: POST /v1/checkout (Bearer token, items, paymentToken)\n  S->>A: verifyAccessToken (RS256, iss, aud)\n  alt missing or invalid token\n    S-->>C: 401\n  end\n  S->>A: requireScope(checkout)\n  alt scope missing\n    S-->>C: 403\n  end\n  S->>S: zod parse body (400 if invalid)\n  S->>K: checkout(principal, items, taxRate, paymentToken)\n  K->>K: priceCart, computeTax\n  K->>E: publish order.created\n  K->>G: authorize(tenantId, totalCents, paymentToken)\n  alt declined (dev sandbox)\n    S-->>C: 402\n  else authorized\n    K->>E: publish order.paid\n    S-->>C: 201 order\n  end\n",
+      "derived_from": [
+        {
+          "path": "src/server.ts",
+          "lines": "51-58",
+          "quote": "requireScope(principal, \"checkout\");"
+        },
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "56-73",
+          "quote": "const subtotalCents = priceCart(items);"
+        }
+      ]
+    },
+    {
+      "title": "Order status",
+      "kind": "mermaid",
+      "source": "stateDiagram-v2\n  [*] --> created: cart priced, order.created published\n  created --> paid: gateway authorized, order.paid published\n  paid --> [*]\n",
+      "derived_from": [
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "29",
+          "quote": "status: \"created\" | \"paid\";"
+        },
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "70",
+          "quote": "order.status = \"paid\";"
+        }
+      ]
+    }
+  ],
+  "stack": [
+    {
+      "tech": "TypeScript 5 on Node.js 20+ (ES modules)",
+      "used_for": {
+        "text": "The whole service; compiled with tsc to dist/ and run with node.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "package.json",
+            "lines": "7",
+            "quote": "\"engines\": { \"node\": \">=20\" }"
+          },
+          {
+            "path": "package.json",
+            "lines": "20",
+            "quote": "\"typescript\": \"^5.4.0\""
+          },
+          {
+            "path": "tsconfig.json",
+            "lines": "4",
+            "quote": "\"module\": \"NodeNext\""
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why TypeScript on Node.js was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Fastify 4",
+      "used_for": {
+        "text": "HTTP server, routing, error handler and logging.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "package.json",
+            "lines": "15",
+            "quote": "\"fastify\": \"^4.26.0\""
+          },
+          {
+            "path": "src/server.ts",
+            "lines": "38",
+            "quote": "Fastify({ logger: true })"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why Fastify was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "jose 5",
+      "used_for": {
+        "text": "JWT verification against a remote JWKS, and key generation and signing for the local dev issuer.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "package.json",
+            "lines": "16",
+            "quote": "\"jose\": \"^5.2.0\""
+          },
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "6",
+            "quote": "import { createRemoteJWKSet, jwtVerify"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "zod 3",
+      "used_for": {
+        "text": "Validating the checkout request body.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "package.json",
+            "lines": "17",
+            "quote": "\"zod\": \"^3.22.4\""
+          },
+          {
+            "path": "src/server.ts",
+            "lines": "20",
+            "quote": "const CheckoutBody = z.object({"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Vitest 1",
+      "used_for": {
+        "text": "Unit tests for pricing, tax, checkout and claims, and HTTP tests through Fastify inject with the local stand-ins.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "package.json",
+            "lines": "10",
+            "quote": "\"test\": \"vitest run\""
+          },
+          {
+            "path": "tests/server.test.ts",
+            "lines": "20-24",
+            "quote": "await app.inject({"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "AuthHarbor (OIDC identity provider)",
+      "used_for": {
+        "text": "Issuer of access tokens: the default verifier config uses issuer https://login.authharbor.example/, its JWKS at .well-known/jwks.json, and audience storefront-api. Not wired into the running server yet; main() only uses the local issuer.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "8-11",
+            "quote": "AUTHHARBOR_ISSUER = \"https://login.authharbor.example/\""
+          },
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "20-24",
+            "quote": "export const AUTHHARBOR: TokenVerifierConfig"
+          },
+          {
+            "path": "src/server.ts",
+            "lines": "83-84",
+            "quote": "auth: issuer.config"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "The code points to project_b ADR-001, which is not in this repository, so the reason is not recorded here.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "PayLane (payment provider)",
+      "used_for": {
+        "text": "Named as the payment provider; the code has only the PaymentGateway interface and a local sandbox, no PayLane client.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "7-9",
+            "quote": "no production PayLane or EventStream clients yet"
+          },
+          {
+            "path": "src/dev/local.ts",
+            "lines": "1-3",
+            "quote": "(AuthHarbor, PayLane"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why PayLane was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "EventStream (event bus)",
+      "used_for": {
+        "text": "Named as the event bus for order events; only the EventPublisher interface and an in-memory stand-in exist.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dev/local.ts",
+            "lines": "2-3",
+            "quote": "EventStream). Used only when the server runs with STOREFRONT_DEV=1."
+          },
+          {
+            "path": "src/checkout/checkout.ts",
+            "lines": "18-20",
+            "quote": "export interface EventPublisher {"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why EventStream was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "title": "AuthHarbor OIDC JWTs (RS256 via JWKS) for caller authentication (ADR-001)",
+      "problem": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "Callers present AuthHarbor-issued RS256 access tokens, verified against the AuthHarbor JWKS with a fixed issuer and the storefront-api audience; scopes come from the space-separated scope claim.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "1-4",
+            "quote": "Access tokens are RS256, validated against the AuthHarbor JWKS endpoint."
+          },
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "43-44",
+            "quote": "scope.split(\" \").filter(Boolean)"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "The code cites project_b ADR-001, which is not in this repository.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    },
+    {
+      "title": "Tenant comes from the token's tenant_id claim",
+      "problem": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "Each request's tenant is the tenant_id claim of the access token; tokens without it are rejected, and the order, payment authorization and events all carry that tenant.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "39-42",
+            "quote": "token missing sub or tenant_id"
+          },
+          {
+            "path": "src/checkout/checkout.ts",
+            "lines": "69",
+            "quote": "gateway.authorize(order.tenantId"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    },
+    {
+      "title": "External services behind injected interfaces, with local stand-ins",
+      "problem": {
+        "text": "Tests and local development need to run without AuthHarbor, PayLane or EventStream.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "13",
+            "quote": "tests and local dev pass their own"
+          }
+        ],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "buildServer takes the token verifier config, PaymentGateway, EventPublisher and tax rate as dependencies; the local issuer signs real RS256 tokens so local requests go through the real verification path.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "29-37",
+            "quote": "export function buildServer(deps: ServerDeps)"
+          },
+          {
+            "path": "src/dev/local.ts",
+            "lines": "16",
+            "quote": "so local tokens go through the real verification path"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Whether this was meant as the long-term seam for the production clients is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    },
+    {
+      "title": "Only local development mode exists (v0.4.0)",
+      "problem": {
+        "text": "There are no production PayLane or EventStream clients yet.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "8-9",
+            "quote": "no production PayLane or EventStream clients yet, so the server refuses to start"
+          }
+        ],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "main() refuses to start unless STOREFRONT_DEV=1.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "77-80",
+            "quote": "if (process.env.STOREFRONT_DEV !== \"1\") {"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    },
+    {
+      "title": "Customer notifications are not part of this repository yet",
+      "problem": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "Checkout sends no notifications; the README points to notification_requirement.md in the project documents.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "README.md",
+            "lines": "12-15",
+            "quote": "There is no\n  notification code in this repository."
+          },
+          {
+            "path": "src/checkout/checkout.ts",
+            "lines": "3-4",
+            "quote": "Notifications are NOT sent"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Whether notifications will live in this service or in a separate one is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    }
+  ],
+  "configuration": [
+    {
+      "name": "STOREFRONT_DEV",
+      "value": null,
+      "meaning": {
+        "text": "Must be 1, or the server exits; enables the local stand-ins and the /dev routes.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "77",
+            "quote": "process.env.STOREFRONT_DEV !== \"1\""
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "PORT",
+      "value": "3100",
+      "meaning": {
+        "text": "Listening port.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "75",
+            "quote": "process.env.PORT ?? 3100"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "HOST",
+      "value": "127.0.0.1",
+      "meaning": {
+        "text": "Listening address.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "86",
+            "quote": "process.env.HOST ?? \"127.0.0.1\""
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "TAX_RATE",
+      "value": "0.0825",
+      "meaning": {
+        "text": "One tax rate applied to every order of every tenant.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "76",
+            "quote": "process.env.TAX_RATE ?? 0.0825"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "STOREFRONT_AUDIENCE",
+      "value": "storefront-api",
+      "meaning": {
+        "text": "Required audience of access tokens; set in code, not configurable.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "9",
+            "quote": "STOREFRONT_AUDIENCE = \"storefront-api\""
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "AUTHHARBOR_ISSUER",
+      "value": "https://login.authharbor.example/",
+      "meaning": {
+        "text": "Expected token issuer and base URL of the JWKS; set in code, not configurable.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/auth/jwt.ts",
+            "lines": "8",
+            "quote": "export const AUTHHARBOR_ISSUER"
+          }
+        ],
+        "by": null
+      }
+    }
+  ],
+  "limits": [
+    {
+      "text": "Not deployable yet: without STOREFRONT_DEV=1 the server exits, and with it every payment is approved by a sandbox (except tok_declined) and events stay in memory.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/server.ts",
+          "lines": "77-80",
+          "quote": "Only local development mode exists so far"
+        },
+        {
+          "path": "src/dev/local.ts",
+          "lines": "36",
+          "quote": "Approves every payment except the token \"tok_declined\"."
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Prices come from the request: the caller sends unitPriceCents and the server charges sum(unitPriceCents x quantity) without looking up a catalogue.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/server.ts",
+          "lines": "23",
+          "quote": "unitPriceCents: z.number().int().nonnegative(),"
+        },
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "39",
+          "quote": "return sum + i.unitPriceCents * i.quantity;"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Derived from the code: order.created is published before payment is authorized, and a declined or failed authorization publishes nothing further, so consumers can see order.created for orders that were never paid.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "67-69",
+          "quote": "await events.publish(\"order.created\", { ...order });"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Orders are not stored: checkout returns the order and publishes events, and there is no database or order lookup in this service.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "72-73",
+          "quote": "return order;"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "One flat tax rate for all tenants and all items.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/server.ts",
+          "lines": "76",
+          "quote": "const taxRate = Number(process.env.TAX_RATE ?? 0.0825);"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "In dev mode GET /dev/token mints a valid token for any subject, tenant and scope given in the query string, with no authentication.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/server.ts",
+          "lines": "62-66",
+          "quote": "tenantId: q.tenant ?? \"tenant-acme\""
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "The dev issuer generates a new key pair at every start, so dev tokens stop working after a restart.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dev/local.ts",
+          "lines": "17-19",
+          "quote": "const { publicKey, privateKey } = await generateKeyPair(\"RS256\");"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "No customer notifications are sent for orders.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/checkout/checkout.ts",
+          "lines": "3-4",
+          "quote": "Notifications are NOT sent"
+        }
+      ],
+      "by": null
+    }
+  ],
+  "drift": [
+    {
+      "topic": "PayLane payment authorization",
+      "docs_say": {
+        "text": "The README lists PayLane payment authorization under Implemented.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "README.md",
+            "lines": "8-10",
+            "quote": "Checkout: pricing, tax, PayLane payment authorization"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "There is no PayLane client: checkout calls a PaymentGateway interface whose only implementation is the local sandbox, and the server will not start outside dev mode for that reason.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/server.ts",
+            "lines": "8-9",
+            "quote": "no production PayLane or EventStream clients yet"
+          },
+          {
+            "path": "src/dev/local.ts",
+            "lines": "37",
+            "quote": "class SandboxPaymentGateway implements PaymentGateway"
+          }
+        ],
+        "by": null
+      },
+      "impact": "A reader of the Implemented list would assume real payments work; no payment is actually taken. The README's own Run section (line 24) says the same as the code, so the list is the part that is out of date."
+    }
+  ],
+  "reusable_pieces": [
+    {
+      "name": "Checkout API",
+      "unit": "endpoint",
+      "reuse_type": "call_endpoint",
+      "usage": "POST /v1/checkout with Authorization: Bearer <token with checkout scope>, body {items:[{sku, unitPriceCents, quantity}], paymentToken}",
+      "location": {
+        "path": "src/server.ts",
+        "lines": "51-58",
+        "quote": "app.post(\"/v1/checkout\", async (req, reply) => {"
+      }
+    },
+    {
+      "name": "OIDC JWT Verification",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "const p = await verifyAccessToken(req.headers.authorization, config); requireScope(p, \"checkout\")",
+      "location": {
+        "path": "src/auth/jwt.ts",
+        "lines": "47-72",
+        "quote": "export async function verifyAccessToken("
+      }
+    },
+    {
+      "name": "Checkout Orchestration",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "checkout(principal, items, taxRate, paymentToken, gateway, events)",
+      "location": {
+        "path": "src/checkout/checkout.ts",
+        "lines": "47-74",
+        "quote": "export async function checkout("
+      }
+    },
+    {
+      "name": "Local RS256 Token Issuer",
+      "unit": "module",
+      "reuse_type": "copy",
+      "usage": "const issuer = await createLocalIssuer(); await issuer.mint({ sub, tenantId, scope })",
+      "location": {
+        "path": "src/dev/local.ts",
+        "lines": "17-32",
+        "quote": "export async function createLocalIssuer()"
+      }
+    }
+  ],
+  "open_questions": [
+    "Why TypeScript/Node.js, Fastify, jose and zod? Were alternatives compared?",
+    "What does project_b ADR-001 (cited in src/auth/jwt.ts:4) record about choosing AuthHarbor, and where does it live?",
+    "Why were PayLane and EventStream chosen, and when are the production clients planned?",
+    "Should the server look up prices from a catalogue instead of trusting unitPriceCents from the caller?",
+    "Is publishing order.created before payment intended? Should a declined payment publish an order.failed (or similar) event?",
+    "Where will orders be stored, and is the generated OrdersApiClient (orders-api.yaml) meant to be that store?",
+    "Is one flat TAX_RATE for all tenants intended, or will tax become per tenant or per region?",
+    "Which clients call the checkout API, and who owns this service?",
+    "Will customer notifications be built in this service or a separate one (README.md:13-15)?"
+  ]
+}

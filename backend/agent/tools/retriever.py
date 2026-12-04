@@ -24,6 +24,12 @@ class KnowledgeRetriever(Protocol):
         self, query: str, access: AccessScope, projects: list[str] | None = None, k: int = 8
     ) -> list[dict]: ...
 
+    def search_cards(
+        self, query: str, access: AccessScope, projects: list[str] | None = None, k: int = 4
+    ) -> list[dict]:
+        """System card sections for readable projects."""
+        ...
+
     def search_code(
         self, query: str, access: AccessScope, projects: list[str] | None = None, k: int = 8
     ) -> list[dict]: ...
@@ -45,6 +51,9 @@ class NullRetriever:
         return []
 
     def search_project_docs(self, query, access, projects=None, k=8):
+        return []
+
+    def search_cards(self, query, access, projects=None, k=4):
         return []
 
     def search_code(self, query, access, projects=None, k=8):

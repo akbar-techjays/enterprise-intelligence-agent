@@ -63,10 +63,12 @@ def grade(case: dict, out: dict, seconds: float) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ids", default="")
+    ap.add_argument("--cases", default=str(ROOT / "data" / "golden_dataset.json"),
+                    help="case file; evaluations/test_cases/system_cards.json covers the system cards")
     args = ap.parse_args()
     wanted = set(filter(None, args.ids.split(",")))
     graph = build_graph(PgRetriever(get_engine()))
-    cases = [c for c in json.loads((ROOT / "data" / "golden_dataset.json").read_text())["cases"]
+    cases = [c for c in json.loads(Path(args.cases).read_text())["cases"]
              if not wanted or c["id"] in wanted]
     s = get_settings()
     model = f"{s.llm_provider}:{s.llm_model}/{s.llm_fast_model}" if llm_available() else "no-llm"

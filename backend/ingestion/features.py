@@ -126,7 +126,7 @@ def _project_files(conn: Connection, org_id: str, project_id: str) -> dict[str, 
                       array_agg(c.section ORDER BY c.chunk_index) AS sections,
                       min(c.start_line) AS start_line, max(c.end_line) AS end_line
                FROM documents d JOIN document_chunks c ON c.document_id = d.id
-               WHERE d.organization_id=:o AND d.project_id=:p AND d.status='current'
+               WHERE d.organization_id=:o AND d.project_id=:p AND d.status='current' AND d.doc_type <> 'system_card'
                GROUP BY d.id"""
         ),
         {"o": org_id, "p": project_id},

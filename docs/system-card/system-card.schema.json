@@ -1,0 +1,581 @@
+{
+  "$defs": {
+    "CardSource": {
+      "properties": {
+        "commit_sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit Sha"
+        },
+        "files_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "sha256 over the cited files, for freshness",
+          "title": "Files Digest"
+        },
+        "generated_at": {
+          "title": "Generated At",
+          "type": "string"
+        },
+        "generator": {
+          "title": "Generator",
+          "type": "string"
+        },
+        "status": {
+          "default": "draft",
+          "enum": [
+            "draft",
+            "reviewed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reviewed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed By"
+        },
+        "reviewed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed At"
+        }
+      },
+      "required": [
+        "generated_at",
+        "generator"
+      ],
+      "title": "CardSource",
+      "type": "object"
+    },
+    "Claim": {
+      "properties": {
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "code",
+            "doc",
+            "developer",
+            "not_recorded"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Who said it, for source=developer",
+          "title": "By"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Claim",
+      "type": "object"
+    },
+    "Component": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "responsibility": {
+          "$ref": "#/$defs/Claim"
+        }
+      },
+      "required": [
+        "name",
+        "responsibility"
+      ],
+      "title": "Component",
+      "type": "object"
+    },
+    "Decision": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "problem": {
+          "$ref": "#/$defs/Claim"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "choice": {
+          "$ref": "#/$defs/Claim"
+        },
+        "why": {
+          "$ref": "#/$defs/Claim"
+        },
+        "consequences": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Consequences",
+          "type": "array"
+        },
+        "status": {
+          "default": "active",
+          "enum": [
+            "active",
+            "superseded",
+            "reverted"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "problem",
+        "choice",
+        "why"
+      ],
+      "title": "Decision",
+      "type": "object"
+    },
+    "Diagram": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "kind": {
+          "const": "mermaid",
+          "default": "mermaid",
+          "title": "Kind",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "derived_from": {
+          "description": "What the diagram was drawn from",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Derived From",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "source"
+      ],
+      "title": "Diagram",
+      "type": "object"
+    },
+    "Drift": {
+      "description": "A place where the docs and the code disagree. Code wins for how it works today.",
+      "properties": {
+        "topic": {
+          "title": "Topic",
+          "type": "string"
+        },
+        "docs_say": {
+          "$ref": "#/$defs/Claim"
+        },
+        "code_says": {
+          "$ref": "#/$defs/Claim"
+        },
+        "impact": {
+          "title": "Impact",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic",
+        "docs_say",
+        "code_says",
+        "impact"
+      ],
+      "title": "Drift",
+      "type": "object"
+    },
+    "Evidence": {
+      "properties": {
+        "path": {
+          "description": "File path, relative to one of the roots the card is verified against",
+          "title": "Path",
+          "type": "string"
+        },
+        "lines": {
+          "description": "\"12\" or \"12-48\"",
+          "pattern": "^\\d+(-\\d+)?$",
+          "title": "Lines",
+          "type": "string"
+        },
+        "quote": {
+          "description": "Text that must appear in those lines",
+          "maxLength": 200,
+          "minLength": 3,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "lines",
+        "quote"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Flow": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/FlowStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "steps"
+      ],
+      "title": "Flow",
+      "type": "object"
+    },
+    "FlowStep": {
+      "properties": {
+        "step": {
+          "$ref": "#/$defs/Claim"
+        }
+      },
+      "required": [
+        "step"
+      ],
+      "title": "FlowStep",
+      "type": "object"
+    },
+    "ReusablePiece": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "module",
+            "endpoint"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "reuse_type": {
+          "enum": [
+            "import",
+            "copy",
+            "call_endpoint"
+          ],
+          "title": "Reuse Type",
+          "type": "string"
+        },
+        "usage": {
+          "title": "Usage",
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/Evidence"
+        }
+      },
+      "required": [
+        "name",
+        "unit",
+        "reuse_type",
+        "usage",
+        "location"
+      ],
+      "title": "ReusablePiece",
+      "type": "object"
+    },
+    "RuntimePart": {
+      "description": "A process or deployable that runs: the web server, a scheduler, a consumer, a CLI job.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "what": {
+          "$ref": "#/$defs/Claim"
+        }
+      },
+      "required": [
+        "name",
+        "what"
+      ],
+      "title": "RuntimePart",
+      "type": "object"
+    },
+    "Setting": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "meaning": {
+          "$ref": "#/$defs/Claim"
+        }
+      },
+      "required": [
+        "name",
+        "meaning"
+      ],
+      "title": "Setting",
+      "type": "object"
+    },
+    "StackItem": {
+      "properties": {
+        "tech": {
+          "title": "Tech",
+          "type": "string"
+        },
+        "used_for": {
+          "$ref": "#/$defs/Claim"
+        },
+        "why": {
+          "$ref": "#/$defs/Claim"
+        }
+      },
+      "required": [
+        "tech",
+        "used_for",
+        "why"
+      ],
+      "title": "StackItem",
+      "type": "object"
+    },
+    "SystemInfo": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "repo": {
+          "title": "Repo",
+          "type": "string"
+        },
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owner"
+        },
+        "summary": {
+          "$ref": "#/$defs/Claim"
+        },
+        "consumers": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Consumers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "repo",
+        "project_id",
+        "summary"
+      ],
+      "title": "SystemInfo",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "card_version": {
+      "default": "1.0",
+      "title": "Card Version",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/CardSource"
+    },
+    "system": {
+      "$ref": "#/$defs/SystemInfo"
+    },
+    "components": {
+      "items": {
+        "$ref": "#/$defs/Component"
+      },
+      "title": "Components",
+      "type": "array"
+    },
+    "runtime": {
+      "items": {
+        "$ref": "#/$defs/RuntimePart"
+      },
+      "title": "Runtime",
+      "type": "array"
+    },
+    "flows": {
+      "items": {
+        "$ref": "#/$defs/Flow"
+      },
+      "title": "Flows",
+      "type": "array"
+    },
+    "diagrams": {
+      "items": {
+        "$ref": "#/$defs/Diagram"
+      },
+      "title": "Diagrams",
+      "type": "array"
+    },
+    "stack": {
+      "items": {
+        "$ref": "#/$defs/StackItem"
+      },
+      "title": "Stack",
+      "type": "array"
+    },
+    "decisions": {
+      "items": {
+        "$ref": "#/$defs/Decision"
+      },
+      "title": "Decisions",
+      "type": "array"
+    },
+    "configuration": {
+      "items": {
+        "$ref": "#/$defs/Setting"
+      },
+      "title": "Configuration",
+      "type": "array"
+    },
+    "limits": {
+      "items": {
+        "$ref": "#/$defs/Claim"
+      },
+      "title": "Limits",
+      "type": "array"
+    },
+    "security": {
+      "items": {
+        "$ref": "#/$defs/Claim"
+      },
+      "title": "Security",
+      "type": "array"
+    },
+    "drift": {
+      "items": {
+        "$ref": "#/$defs/Drift"
+      },
+      "title": "Drift",
+      "type": "array"
+    },
+    "reusable_pieces": {
+      "items": {
+        "$ref": "#/$defs/ReusablePiece"
+      },
+      "title": "Reusable Pieces",
+      "type": "array"
+    },
+    "open_questions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "not_covered": {
+      "description": "Parts deliberately left out, so readers know",
+      "items": {
+        "type": "string"
+      },
+      "title": "Not Covered",
+      "type": "array"
+    }
+  },
+  "required": [
+    "source",
+    "system",
+    "components",
+    "flows",
+    "stack",
+    "decisions"
+  ],
+  "title": "SystemCard",
+  "type": "object"
+}

@@ -52,12 +52,13 @@ class IngestReport:
     skipped_unsupported: list[str] = field(default_factory=list)
     marked_deleted: list[str] = field(default_factory=list)
     chunks: int = 0
+    cards: dict[str, str] = field(default_factory=dict)  # card path -> current | stale | broken | invalid: ...
 
     def summary(self) -> str:
         return (
             f"indexed={len(self.indexed)} unchanged={len(self.unchanged)} chunks={self.chunks} "
             f"secret_skipped={len(self.skipped_secret)} unsupported={len(self.skipped_unsupported)} "
-            f"deleted={len(self.marked_deleted)}"
+            f"deleted={len(self.marked_deleted)} cards={len(self.cards)}"
         )
 
 
@@ -270,6 +271,8 @@ def ingest(conn: Connection, data_dir: Path, org_id: str) -> IngestReport:
         report.indexed.append(sf.rel_path)
         report.chunks += len(parsed.chunks)
 
+    _ingest_cards(conn, data_dir, org_id, projects, seen_paths, report)
+
     # Files that disappeared from disk: keep the row for audit, never serve it.
     gone = conn.execute(
         text("SELECT path FROM documents WHERE organization_id=:o AND status<>'deleted' AND NOT (path = ANY(:seen))"),
@@ -301,3 +304,71 @@ def _link_supersedes(conn: Connection, org_id: str) -> None:
         ),
         {"o": org_id},
     )
+
+
+# --------------------------------------------------------------------------- system cards (Phase D)
+
+CARD_PATH = ".knowledge/system-card.json"
+
+
+def _ingest_cards(conn: Connection, data_dir: Path, org_id: str, projects: dict[str, str], seen_paths: set[str],
+                  report: IngestReport) -> None:
+    """Index each repository's system card as one document with a chunk per section.
+
+    The card's evidence is verified against the files on disk at every run, and its state (current, stale or
+    broken) is stored on the document and written into every chunk, so the agent knows how far to trust it.
+    An invalid card is reported and not indexed."""
+    from pydantic import ValidationError
+
+    from knowledge.indexing import card_chunks, card_hash, card_state
+    from knowledge.system_card import SystemCard
+
+    manifest = json.loads((data_dir / "github_repos" / "manifest.json").read_text())
+    for repo in manifest.get("repositories", []):
+        repo_dir = data_dir / repo["local_path"]
+        path = repo_dir / CARD_PATH
+        if not path.is_file():
+            continue
+        rel = f"{repo['local_path']}/{CARD_PATH}"
+        raw = path.read_text()
+        try:
+            card = SystemCard.model_validate_json(raw)
+        except ValidationError as exc:
+            report.cards[rel] = f"invalid: {exc.error_count()} problems"
+            log.warning("system card %s is invalid, not indexed: %s", rel, exc)
+            continue
+        seen_paths.add(rel)
+        state = card_state(card, [repo_dir, data_dir])
+        report.cards[rel] = state["state"]
+        digest = card_hash(raw, state)
+        if conn.execute(text("SELECT 1 FROM documents WHERE organization_id=:o AND path=:p AND content_hash=:h "
+                             "AND status<>'deleted'"), {"o": org_id, "p": rel, "h": digest}).scalar():
+            report.unchanged.append(rel)
+            continue
+        project_id = projects.get(repo["project_id"])
+        if project_id is None:
+            raise ValueError(f"{rel}: unknown project {repo['project_id']}")
+        _drop_previous_versions(conn, org_id, rel)
+        meta = {"evidence_type": "system_card", "card_state": state["state"], "card_status": card.source.status,
+                "card_problems": state["problems"][:20], "card_generated_at": card.source.generated_at,
+                "repo": repo["name"], "repo_url": repo.get("repo_url"), "card": json.loads(raw)}
+        doc_id = conn.execute(
+            text("""INSERT INTO documents (organization_id, project_id, source_id, repository_id, doc_type, title, path,
+                                          owner, classification, status, commit_sha, content_hash, metadata)
+                    VALUES (:o,:p,:s,NULL,'system_card',:t,:path,:owner,'internal','current',:sha,:h,CAST(:m AS JSONB))
+                    RETURNING id"""),
+            {"o": org_id, "p": project_id, "s": _source_id(conn, org_id, "github", f"{repo['name']} system card"),
+             "t": f"{card.system.name} system card", "path": rel, "owner": card.system.owner,
+             "sha": card.source.commit_sha, "h": digest, "m": json.dumps(meta)},
+        ).scalar()
+        chunks = card_chunks(card, repo["local_path"], [repo_dir, data_dir], state["state"])
+        vectors = embed_passages([t for _, t in chunks])
+        for i, ((section, body), vec) in enumerate(zip(chunks, vectors, strict=True)):
+            conn.execute(
+                text("""INSERT INTO document_chunks (organization_id, project_id, document_id, chunk_index, section,
+                                                     content, embedding, metadata)
+                        VALUES (:o,:p,:d,:i,:sec,:c,CAST(:e AS vector),'{}')"""),
+                {"o": org_id, "p": project_id, "d": doc_id, "i": i, "sec": section, "c": body, "e": to_pgvector(vec)},
+            )
+        report.indexed.append(rel)
+        report.chunks += len(chunks)

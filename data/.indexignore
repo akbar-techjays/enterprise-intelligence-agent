@@ -1,3 +1,5 @@
 # Files under data/ that the indexer must never read (glob, relative to data/).
 # Real company documents: not synthetic, never indexed or sent to an LLM without explicit approval.
 policies/*.pdf
+# System cards are indexed by their own step (Phase D), not as plain repository files.
+github_repos/*/.knowledge/*

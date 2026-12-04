@@ -27,14 +27,17 @@ def make_retrieve_projects(retriever: KnowledgeRetriever):
     def retrieve_projects(state: EnterpriseAgentState) -> dict:
         access = state["access"]
         projects = state.get("entities", {}).get("projects") or None
-        docs = retriever.search_project_docs(_search_text(state), access, projects)
+        # System cards first: they say how each system is built and why, and point at the code that proves it.
+        cards = retriever.search_cards(_search_text(state), access, projects)
+        docs = cards + retriever.search_project_docs(_search_text(state), access, projects)
         entities = state.get("entities", {})
         features = retriever.find_features(entities.get("capabilities", []), access, query=_search_text(state),
                                            terms=entities.get("technologies", []))
         return {
             "retrieved_documents": docs,
             "related_features": features,
-            "trace": [{"node": "retrieve_projects", "docs": len(docs), "features": len(features)}],
+            "trace": [{"node": "retrieve_projects", "cards": len(cards), "docs": len(docs) - len(cards),
+                       "features": len(features)}],
         }
 
     return retrieve_projects

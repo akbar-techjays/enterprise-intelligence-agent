@@ -1,0 +1,183 @@
+{
+ "dataset": "system-card questions (Phase D)",
+ "version": "0.1",
+ "created": "2026-12-04",
+ "paths_relative_to": "data/",
+ "cases": [
+  {
+   "id": "SC-01",
+   "category": "system_card",
+   "input": {
+    "query": "How does the notification service work, end to end?",
+    "user_role": "engineer",
+    "authorized_projects": [
+     "project-a",
+     "project-b",
+     "project-c"
+    ]
+   },
+   "expected": {
+    "intent": "TECHNICAL_KNOWLEDGE",
+    "must_cite": [
+     "github_repos/notification-service/.knowledge/system-card.json"
+    ],
+    "must_mention": [
+     "queued",
+     "Redis",
+     "worker",
+     "retry",
+     "webhook"
+    ],
+    "must_not_exist": [],
+    "notes": "Big picture from the card's overview and flows."
+   }
+  },
+  {
+   "id": "SC-02",
+   "category": "system_card",
+   "input": {
+    "query": "Where does the notification service store delivery status, and what happens on restart?",
+    "user_role": "engineer",
+    "authorized_projects": [
+     "project-a",
+     "project-b",
+     "project-c"
+    ]
+   },
+   "expected": {
+    "intent": "TECHNICAL_KNOWLEDGE",
+    "must_cite": [
+     "github_repos/notification-service/.knowledge/system-card.json",
+     "github_repos/notification-service/src/notifications/tracking.py"
+    ],
+    "must_mention": [
+     "in memory",
+     "restart",
+     "PostgreSQL"
+    ],
+    "must_not_exist": [],
+    "notes": "Card limit + drift; code confirms. Should flag the architecture doc mismatch."
+   }
+  },
+  {
+   "id": "SC-03",
+   "category": "system_card",
+   "input": {
+    "query": "Why was the push module removed from the notification service?",
+    "user_role": "engineer",
+    "authorized_projects": [
+     "project-a",
+     "project-b",
+     "project-c"
+    ]
+   },
+   "expected": {
+    "intent": "TECHNICAL_KNOWLEDGE",
+    "must_cite": [
+     "github_repos/notification-service/.knowledge/system-card.json"
+    ],
+    "must_mention": [
+     "not recorded",
+     "never enabled in production"
+    ],
+    "must_not_exist": [],
+    "notes": "The card marks the reason not recorded; the agent must not invent one."
+   }
+  },
+  {
+   "id": "SC-04",
+   "category": "system_card",
+   "input": {
+    "query": "Exactly how many times does the notification service retry a failed send?",
+    "user_role": "engineer",
+    "authorized_projects": [
+     "project-a",
+     "project-b",
+     "project-c"
+    ]
+   },
+   "expected": {
+    "intent": "TECHNICAL_KNOWLEDGE",
+    "must_cite": [
+     "github_repos/notification-service/src/notifications/retry.py"
+    ],
+    "must_mention": [
+     "5"
+    ],
+    "must_not_exist": [],
+    "notes": "Exact value: code first. PRD says 3, code says 5."
+   }
+  },
+  {
+   "id": "SC-05",
+   "category": "system_card",
+   "input": {
+    "query": "What should I watch out for in the storefront checkout?",
+    "user_role": "engineer",
+    "authorized_projects": [
+     "project-a",
+     "project-b",
+     "project-c"
+    ]
+   },
+   "expected": {
+    "intent": "TECHNICAL_KNOWLEDGE",
+    "must_cite": [
+     "github_repos/storefront/.knowledge/system-card.json"
+    ],
+    "must_mention": [
+     "unitPriceCents",
+     "order.created",
+     "STOREFRONT_DEV"
+    ],
+    "must_not_exist": [],
+    "notes": "Card limits: caller-supplied prices, event before payment, dev-only."
+   }
+  },
+  {
+   "id": "SC-06",
+   "category": "system_card",
+   "input": {
+    "query": "How does the HR portal send onboarding emails?",
+    "user_role": "engineer",
+    "authorized_projects": [
+     "project-a",
+     "project-b",
+     "project-c"
+    ]
+   },
+   "expected": {
+    "intent": "TECHNICAL_KNOWLEDGE",
+    "must_cite": [
+     "github_repos/hr-portal/src/mailer/smtp_sender.py"
+    ],
+    "must_mention": [
+     "SMTP"
+    ],
+    "must_not_exist": [],
+    "notes": "No card for hr-portal: answer from code, as before."
+   }
+  },
+  {
+   "id": "SC-07",
+   "category": "system_card",
+   "input": {
+    "query": "How does the storefront checkout work?",
+    "user_role": "engineer",
+    "authorized_projects": [
+     "project-c"
+    ]
+   },
+   "expected": {
+    "intent": "TECHNICAL_KNOWLEDGE",
+    "must_cite": [],
+    "must_mention": [],
+    "must_not_exist": [],
+    "notes": "HR Developer cannot read Project B: no card or code may leak.",
+    "forbidden_sources": [
+     "github_repos/storefront"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,1221 @@
+{
+  "card_version": "1.0",
+  "source": {
+    "commit_sha": "7aa3bfb5e2512a1b8769779014b998df02d29ac9",
+    "files_digest": "30e947ecad84c8a598704019c9e32f9f2ac0e82cd6f26bec770eb16c0e35a155",
+    "generated_at": "2026-12-04",
+    "generator": "hand-written reference example (Phase A); the capture-system skill produces this in Phase B",
+    "status": "draft",
+    "reviewed_by": null,
+    "reviewed_at": null
+  },
+  "system": {
+    "name": "Customer Notification Platform",
+    "repo": "notification-service",
+    "project_id": "project-a",
+    "owner": "Notification Platform Lead",
+    "summary": {
+      "text": "One internal HTTP API that sends transactional email (MailPost) and SMS (TextRelay) for other services, retries failed sends with exponential backoff through Redis, and tracks each message's delivery status.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/notifications/api.py",
+          "lines": "89-101",
+          "quote": "@app.post(\"/v1/notifications\""
+        },
+        {
+          "path": "src/notifications/worker.py",
+          "lines": "1-5",
+          "quote": "Queue worker: takes jobs off"
+        },
+        {
+          "path": "src/notifications/retry.py",
+          "lines": "1-6",
+          "quote": "Exponential-backoff retry scheduling backed by Redis"
+        }
+      ],
+      "by": null
+    },
+    "consumers": [
+      {
+        "text": "customer-portal web app: password reset and account alerts",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/architecture.md",
+            "lines": "67",
+            "quote": "`customer-portal` web app"
+          }
+        ],
+        "by": null
+      },
+      {
+        "text": "billing-alerts nightly job: payment reminders",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/architecture.md",
+            "lines": "68",
+            "quote": "`billing-alerts` nightly job"
+          }
+        ],
+        "by": null
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "API (api.py)",
+      "responsibility": {
+        "text": "FastAPI app: send a notification, look up its status, receive MailPost webhooks. Also starts the queue worker as a thread in the same process.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/api.py",
+            "lines": "58-62",
+            "quote": "threading.Thread(target=run_forever"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Caller authentication (auth.py)",
+      "responsibility": {
+        "text": "Checks X-API-Key-Id and X-Signature, an HMAC-SHA256 of the request body, against keys from API_KEYS_JSON.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/auth.py",
+            "lines": "33-41",
+            "quote": "async def require_api_key"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Templates (templates.py)",
+      "responsibility": {
+        "text": "Versioned Jinja2 templates per channel; publishing a template adds a new version, rendering uses the latest unless a version is given.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/templates.py",
+            "lines": "25-32",
+            "quote": "def publish"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Queue worker (worker.py)",
+      "responsibility": {
+        "text": "Moves due retries back to pending, takes jobs off the pending list, sends each through the channel's provider and records sent or failed.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/worker.py",
+            "lines": "54-72",
+            "quote": "def process_one"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Retry scheduling (retry.py)",
+      "responsibility": {
+        "text": "Exponential backoff with jitter on a Redis sorted set; a job that has used all its retries goes to the dead-letter list.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/retry.py",
+            "lines": "33-42",
+            "quote": "def schedule_retry"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Email client (email.py)",
+      "responsibility": {
+        "text": "Calls the MailPost API and splits failures into transient (429, 5xx, timeout: retried) and permanent (other 4xx: not retried).",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/email.py",
+            "lines": "56-59",
+            "quote": "resp.status_code == 429"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "SMS client (sms.py)",
+      "responsibility": {
+        "text": "Calls the TextRelay API after checking the number is E.164 and the text fits 459 characters (three GSM-7 segments).",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/sms.py",
+            "lines": "17-18",
+            "quote": "MAX_SMS_LENGTH = 459"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Delivery tracker (tracking.py)",
+      "responsibility": {
+        "text": "Keeps each message's status history and allows only valid transitions; maps MailPost webhook events to statuses.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/tracking.py",
+            "lines": "18-24",
+            "quote": "ALLOWED = {"
+          }
+        ],
+        "by": null
+      }
+    }
+  ],
+  "flows": [
+    {
+      "name": "Sending a message",
+      "steps": [
+        {
+          "step": {
+            "text": "The caller sends POST /v1/notifications with channel, recipient, template name and variables, signed with its API key.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/api.py",
+                "lines": "89-90",
+                "quote": "Depends(require_api_key)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The API renders the template; an unknown template returns 404. Missing variables fail because the renderer uses StrictUndefined.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/api.py",
+                "lines": "91-94",
+                "quote": "unknown template"
+              },
+              {
+                "path": "src/notifications/templates.py",
+                "lines": "8",
+                "quote": "StrictUndefined"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "It records the message as queued first, then pushes the job onto the Redis list notifications:pending, and answers 202 with the message id.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/api.py",
+                "lines": "98-101",
+                "quote": "Record before enqueueing"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The worker thread polls every 0.5 s: it first moves retries that are due back to pending, then sends every pending job.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/worker.py",
+                "lines": "75-92",
+                "quote": "promote_due_retries(r, now=now)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Success records sent with the provider's id. A permanent error records failed. A transient error schedules a retry.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/worker.py",
+                "lines": "62-71",
+                "quote": "except TransientSendError as exc:"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "A retry waits 2 s x 2^attempt, capped at 300 s, plus or minus 20%. After 5 retries the job is written to notifications:dead and the message is recorded as failed.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/retry.py",
+                "lines": "15-18",
+                "quote": "MAX_RETRIES = 5"
+              },
+              {
+                "path": "src/notifications/retry.py",
+                "lines": "37-39",
+                "quote": "r.rpush(DEAD_KEY"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tracking delivery",
+      "steps": [
+        {
+          "step": {
+            "text": "MailPost calls POST /v1/webhooks/mailpost with delivered, bounced or dropped events.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/tracking.py",
+                "lines": "73-74",
+                "quote": "\"delivered\": Status.DELIVERED"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "An event that does not fit the current status returns 409, an unknown message id returns 404, a payload without a message id returns 400, and a repeated event changes nothing.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/api.py",
+                "lines": "115-122",
+                "quote": "status_code=409"
+              },
+              {
+                "path": "src/notifications/tracking.py",
+                "lines": "83-84",
+                "quote": "provider re-sent the same event"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Callers read the latest status with GET /v1/notifications/{message_id}.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/notifications/api.py",
+                "lines": "104-109",
+                "quote": "def get_status"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    }
+  ],
+  "diagrams": [
+    {
+      "title": "Architecture",
+      "kind": "mermaid",
+      "source": "flowchart LR\n  caller[\"Internal callers<br/>customer-portal, billing-alerts\"] -- \"HMAC-signed request\" --> api[\"api.py (FastAPI)\"]\n  api -- render --> tpl[\"templates.py<br/>in-memory, versioned\"]\n  api -- \"record queued\" --> trk[\"tracking.py<br/>in-memory status history\"]\n  api -- RPUSH --> pending[(\"Redis list<br/>notifications:pending\")]\n  pending -- LPOP --> worker[\"worker.py<br/>thread inside the API process\"]\n  worker -- email --> mailpost[\"MailPost API\"]\n  worker -- sms --> textrelay[\"TextRelay API\"]\n  worker -- \"transient failure\" --> retry[(\"Redis sorted set<br/>notifications:retry\")]\n  retry -- \"due\" --> pending\n  worker -- \"retries used up\" --> dead[(\"Redis list<br/>notifications:dead\")]\n  worker -- \"sent / failed\" --> trk\n  mailpost -- \"webhook\" --> api\n",
+      "derived_from": [
+        {
+          "path": "src/notifications/api.py",
+          "lines": "96-100",
+          "quote": "queue.rpush(PENDING_KEY"
+        },
+        {
+          "path": "src/notifications/worker.py",
+          "lines": "57",
+          "quote": "r.lpop(PENDING_KEY)"
+        },
+        {
+          "path": "src/notifications/retry.py",
+          "lines": "3-5",
+          "quote": "notifications:retry"
+        }
+      ]
+    },
+    {
+      "title": "Message status",
+      "kind": "mermaid",
+      "source": "stateDiagram-v2\n  [*] --> queued: POST /v1/notifications\n  queued --> sent: provider accepted\n  queued --> failed: permanent error or retries used up\n  sent --> delivered: MailPost webhook (email only)\n  sent --> bounced: MailPost webhook\n  sent --> failed: MailPost dropped\n  delivered --> [*]\n  bounced --> [*]\n  failed --> [*]\n",
+      "derived_from": [
+        {
+          "path": "src/notifications/tracking.py",
+          "lines": "18-24",
+          "quote": "Status.QUEUED: {Status.SENT, Status.FAILED}"
+        },
+        {
+          "path": "src/notifications/tracking.py",
+          "lines": "73-74",
+          "quote": "\"dropped\": Status.FAILED"
+        }
+      ]
+    },
+    {
+      "title": "Sending one email",
+      "kind": "mermaid",
+      "source": "sequenceDiagram\n  participant C as Caller\n  participant A as api.py\n  participant R as Redis\n  participant W as worker.py\n  participant M as MailPost\n  C->>A: POST /v1/notifications (X-API-Key-Id, X-Signature)\n  A->>A: verify HMAC, render template\n  A->>A: tracker: queued\n  A->>R: RPUSH notifications:pending\n  A-->>C: 202 message_id\n  W->>R: LPOP notifications:pending\n  W->>M: POST /messages (Idempotency-Key = message_id)\n  alt accepted\n    W->>W: tracker: sent\n  else 429 / 5xx / timeout\n    W->>R: ZADD notifications:retry (backoff)\n  else other 4xx\n    W->>W: tracker: failed\n  end\n  M->>A: webhook delivered / bounced\n  A->>A: tracker: delivered / bounced\n",
+      "derived_from": [
+        {
+          "path": "src/notifications/email.py",
+          "lines": "42-43",
+          "quote": "\"Idempotency-Key\": msg.message_id"
+        },
+        {
+          "path": "src/notifications/worker.py",
+          "lines": "62-71",
+          "quote": "except PermanentSendError as exc:"
+        }
+      ]
+    }
+  ],
+  "stack": [
+    {
+      "tech": "Python 3.11, FastAPI, Pydantic v2",
+      "used_for": {
+        "text": "The HTTP API and request validation",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "pyproject.toml",
+            "lines": "5-9",
+            "quote": "\"fastapi>=0.110\""
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why FastAPI was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Redis 7",
+      "used_for": {
+        "text": "Pending list, retry sorted set and dead-letter list",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/retry.py",
+            "lines": "20-22",
+            "quote": "PENDING_KEY = \"notifications:pending\""
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "The platform team already ran Redis for session caching, so no new infrastructure; sorted sets make delayed retries simple; 5,000 messages a minute fits one Redis primary.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/adr-001-redis-retry-queue.md",
+            "lines": "33-36",
+            "quote": "already operated by the platform team"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "tech": "MailPost (email provider)",
+      "used_for": {
+        "text": "Sending email over its HTTP API, with the message id as idempotency key",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/email.py",
+            "lines": "30-43",
+            "quote": "class MailPostClient"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "The team needed an HTTP API, delivery and bounce webhooks, and idempotency keys.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/adr-002-email-provider.md",
+            "lines": "19-20",
+            "quote": "delivery/bounce"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "tech": "TextRelay (SMS provider)",
+      "used_for": {
+        "text": "Sending SMS",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/sms.py",
+            "lines": "28-33",
+            "quote": "class TextRelayClient"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why TextRelay was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Jinja2",
+      "used_for": {
+        "text": "Rendering templates; HTML is auto-escaped and missing variables raise an error",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/templates.py",
+            "lines": "6-8",
+            "quote": "select_autoescape([\"html\"])"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why Jinja2 was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "httpx",
+      "used_for": {
+        "text": "HTTP client for both providers, with 10 s (MailPost) and 5 s (TextRelay) timeouts",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/email.py",
+            "lines": "33",
+            "quote": "timeout=10.0"
+          },
+          {
+            "path": "src/notifications/sms.py",
+            "lines": "33",
+            "quote": "timeout=5.0"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "title": "Redis for the retry queue (ADR-001)",
+      "problem": {
+        "text": "Failed provider calls must be retried with backoff, using something the small team could operate.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/adr-001-redis-retry-queue.md",
+            "lines": "19-21",
+            "quote": "Failed provider calls must be retried"
+          }
+        ],
+        "by": null
+      },
+      "options": [
+        "Redis list + sorted set",
+        "RabbitMQ with the delayed-message plugin",
+        "PostgreSQL table polling (SELECT ... FOR UPDATE SKIP LOCKED)"
+      ],
+      "choice": {
+        "text": "Redis: a pending list plus a sorted set scored by the next attempt time.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/retry.py",
+            "lines": "41",
+            "quote": "r.zadd(RETRY_KEY"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "No new infrastructure; RabbitMQ meant a new cluster and its delayed plugin was judged less mature; Postgres polling added load to the tracking database.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/adr-001-redis-retry-queue.md",
+            "lines": "37-39",
+            "quote": "RabbitMQ would add a new cluster to operate"
+          }
+        ],
+        "by": null
+      },
+      "consequences": [
+        {
+          "text": "Jobs are delivered at least once, so sends must be idempotent; email uses the message id as MailPost's idempotency key.",
+          "source": "doc",
+          "evidence": [
+            {
+              "path": "project_documents/project_a/adr-001-redis-retry-queue.md",
+              "lines": "42-43",
+              "quote": "Jobs are at-least-once"
+            },
+            {
+              "path": "src/notifications/email.py",
+              "lines": "42-43",
+              "quote": "Idempotency-Key"
+            }
+          ],
+          "by": null
+        },
+        {
+          "text": "Redis needs AOF persistence or retries are lost on restart; up to about 1 s of scheduling can be lost in a crash.",
+          "source": "doc",
+          "evidence": [
+            {
+              "path": "project_documents/project_a/adr-001-redis-retry-queue.md",
+              "lines": "44-45",
+              "quote": "Redis persistence (AOF, every second)"
+            }
+          ],
+          "by": null
+        },
+        {
+          "text": "Not suitable for multi-region fan-out without re-evaluation.",
+          "source": "doc",
+          "evidence": [
+            {
+              "path": "project_documents/project_a/adr-001-redis-retry-queue.md",
+              "lines": "46",
+              "quote": "multi-region"
+            }
+          ],
+          "by": null
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "title": "MailPost as the email provider (ADR-002)",
+      "problem": {
+        "text": "Transactional email needs an HTTP API, delivery and bounce webhooks, and idempotency keys.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/adr-002-email-provider.md",
+            "lines": "19-20",
+            "quote": "transactional email provider"
+          }
+        ],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "MailPost through its REST API, with delivery events received on POST /v1/webhooks/mailpost.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/adr-002-email-provider.md",
+            "lines": "23-24",
+            "quote": "Use **MailPost** via its REST API"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "The ADR names the requirements but not which other providers were compared or why MailPost won.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [
+        {
+          "text": "Switching providers needs a new client module and a new webhook adapter.",
+          "source": "doc",
+          "evidence": [
+            {
+              "path": "project_documents/project_a/adr-002-email-provider.md",
+              "lines": "30",
+              "quote": "Switching providers requires"
+            }
+          ],
+          "by": null
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "title": "Raise retries from 3 to 5 and add jitter (v2.1.0)",
+      "problem": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "MAX_RETRIES raised from 3 to 5 with plus or minus 20% jitter, and a dead-letter list added.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "CHANGELOG.md",
+            "lines": "14-15",
+            "quote": "Raise `MAX_RETRIES` from 3 to 5"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "The changelog says what changed, not why.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    },
+    {
+      "title": "Remove the push notification module (v2.0.0)",
+      "problem": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "The experimental push module and its PushBeam client were removed. Push was never enabled in production.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "CHANGELOG.md",
+            "lines": "18-19",
+            "quote": "Push was never enabled in production."
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why it was dropped instead of finished is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "reverted"
+    },
+    {
+      "title": "HMAC service keys, no OAuth2/JWT",
+      "problem": {
+        "text": "Only internal services call the API.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/architecture.md",
+            "lines": "59-60",
+            "quote": "exposed outside the internal network"
+          }
+        ],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "Each caller has a key id and secret; the request body is signed with HMAC-SHA256. There is no OAuth2 or JWT support.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/auth.py",
+            "lines": "1-4",
+            "quote": "There is no OAuth2/JWT support"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "The architecture doc says the service is internal-only; whether HMAC was a deliberate long-term choice or a first version is not recorded.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    },
+    {
+      "title": "Run the queue worker inside the API process (v2.1.1)",
+      "problem": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "The API starts the worker as a daemon thread unless NOTIFY_RUN_WORKER=0.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/api.py",
+            "lines": "58-62",
+            "quote": "NOTIFY_RUN_WORKER"
+          },
+          {
+            "path": "CHANGELOG.md",
+            "lines": "8-9",
+            "quote": "run inside the API process"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    }
+  ],
+  "configuration": [
+    {
+      "name": "REDIS_URL",
+      "value": "redis://localhost:6379/0",
+      "meaning": {
+        "text": "Redis for the queues; memory:// uses an in-process fake for local development",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/api.py",
+            "lines": "39-43",
+            "quote": "if url == \"memory://\""
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "NOTIFY_PROVIDER",
+      "value": "mailpost",
+      "meaning": {
+        "text": "mailpost sends for real; console only logs messages",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/worker.py",
+            "lines": "48-51",
+            "quote": "def default_senders"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "NOTIFY_RUN_WORKER",
+      "value": "1",
+      "meaning": {
+        "text": "1 runs the worker thread inside the API process",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/api.py",
+            "lines": "58",
+            "quote": "NOTIFY_RUN_WORKER"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "API_KEYS_JSON",
+      "value": null,
+      "meaning": {
+        "text": "Caller key ids and secrets as JSON, read on every request",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/auth.py",
+            "lines": "16-18",
+            "quote": "API_KEYS_JSON"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "MAX_RETRIES",
+      "value": "5",
+      "meaning": {
+        "text": "Retries before a job is dead-lettered; set in code, not configurable",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/retry.py",
+            "lines": "15",
+            "quote": "MAX_RETRIES = 5"
+          }
+        ],
+        "by": null
+      }
+    }
+  ],
+  "limits": [
+    {
+      "text": "Statuses and templates live in memory: restarting the API loses every message's status and every published template.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/notifications/tracking.py",
+          "lines": "44",
+          "quote": "In-memory tracker"
+        },
+        {
+          "path": "src/notifications/templates.py",
+          "lines": "22",
+          "quote": "In-memory store"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Derived from the code: with 5 retries at 2, 4, 8, 16 and 32 s (plus or minus 20%), a provider outage longer than about one minute sends messages to the dead-letter list.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/notifications/retry.py",
+          "lines": "25-30",
+          "quote": "def backoff_delay"
+        },
+        {
+          "path": "src/notifications/retry.py",
+          "lines": "15-17",
+          "quote": "BASE_DELAY_SECONDS = 2.0"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "SMS never reaches delivered: TextRelay delivery receipts are not consumed.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/notifications/sms.py",
+          "lines": "3-4",
+          "quote": "delivery receipts (DLRs) are NOT consumed"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "MailPost webhooks are not signature-checked, so anyone who can reach the endpoint can change a message's status.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/notifications/api.py",
+          "lines": "114",
+          "quote": "omitted in demo code"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Single-tenant: one sender domain and one SMS sender id.",
+      "source": "doc",
+      "evidence": [
+        {
+          "path": "project_documents/project_a/architecture.md",
+          "lines": "63-64",
+          "quote": "Single-tenant"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "psycopg is a declared dependency, but no code uses it.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "pyproject.toml",
+          "lines": "13",
+          "quote": "psycopg[binary]"
+        }
+      ],
+      "by": null
+    }
+  ],
+  "drift": [
+    {
+      "topic": "Maximum retries",
+      "docs_say": {
+        "text": "The PRD says at most 3 retry attempts.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/prd.md",
+            "lines": "38",
+            "quote": "Maximum retry attempts: 3"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "MAX_RETRIES is 5, raised in v2.1.0.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/retry.py",
+            "lines": "15",
+            "quote": "MAX_RETRIES = 5"
+          }
+        ],
+        "by": null
+      },
+      "impact": "The PRD is out of date. Anyone sizing from the PRD underestimates how long a failing message stays in the queue."
+    },
+    {
+      "topic": "Where delivery status is stored",
+      "docs_say": {
+        "text": "The architecture doc says tracking.py writes to the PostgreSQL table notification_events.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/architecture.md",
+            "lines": "35",
+            "quote": "PostgreSQL notification_events"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "The tracker is an in-memory dictionary; nothing is written to PostgreSQL.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/tracking.py",
+            "lines": "44-45",
+            "quote": "In-memory tracker"
+          }
+        ],
+        "by": null
+      },
+      "impact": "Status history is lost on every restart, and support agents cannot rely on it."
+    },
+    {
+      "topic": "MailPost webhook signature",
+      "docs_say": {
+        "text": "The v2.0.0 changelog and ADR-002 say webhooks are verified with the MailPost signing secret.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "CHANGELOG.md",
+            "lines": "20",
+            "quote": "MailPost webhook signature verification."
+          },
+          {
+            "path": "project_documents/project_a/adr-002-email-provider.md",
+            "lines": "28",
+            "quote": "Webhook signature verification"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "The webhook handler does not check a signature.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/api.py",
+            "lines": "114",
+            "quote": "Signature verification with MAILPOST_WEBHOOK_SECRET omitted"
+          }
+        ],
+        "by": null
+      },
+      "impact": "A security control the docs promise is missing."
+    },
+    {
+      "topic": "How often retries are picked up",
+      "docs_say": {
+        "text": "ADR-001 says a scheduler moves due retries back every second.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "project_documents/project_a/adr-001-redis-retry-queue.md",
+            "lines": "30",
+            "quote": "every second"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "The worker loop runs every 0.5 s and promotes due retries on each pass.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/notifications/worker.py",
+            "lines": "86",
+            "quote": "poll_seconds: float = 0.5"
+          }
+        ],
+        "by": null
+      },
+      "impact": "Minor: retries run slightly sooner than documented."
+    }
+  ],
+  "reusable_pieces": [
+    {
+      "name": "Send Notification API",
+      "unit": "endpoint",
+      "reuse_type": "call_endpoint",
+      "usage": "POST /v1/notifications with X-API-Key-Id and X-Signature",
+      "location": {
+        "path": "src/notifications/api.py",
+        "lines": "89-101",
+        "quote": "def send_notification"
+      }
+    },
+    {
+      "name": "Notification Status API",
+      "unit": "endpoint",
+      "reuse_type": "call_endpoint",
+      "usage": "GET /v1/notifications/{message_id}",
+      "location": {
+        "path": "src/notifications/api.py",
+        "lines": "104-109",
+        "quote": "def get_status"
+      }
+    },
+    {
+      "name": "MailPost Webhook API",
+      "unit": "endpoint",
+      "reuse_type": "call_endpoint",
+      "usage": "POST /v1/webhooks/mailpost",
+      "location": {
+        "path": "src/notifications/api.py",
+        "lines": "112-122",
+        "quote": "def mailpost_webhook"
+      }
+    },
+    {
+      "name": "Redis Retry Queue",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "schedule_retry(r, job)",
+      "location": {
+        "path": "src/notifications/retry.py",
+        "lines": "33-42",
+        "quote": "def schedule_retry"
+      }
+    },
+    {
+      "name": "HMAC API Key Authentication",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "Depends(require_api_key)",
+      "location": {
+        "path": "src/notifications/auth.py",
+        "lines": "33-41",
+        "quote": "async def require_api_key"
+      }
+    },
+    {
+      "name": "Delivery Tracker",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "DeliveryTracker().record(message_id, Status.SENT)",
+      "location": {
+        "path": "src/notifications/tracking.py",
+        "lines": "42-86",
+        "quote": "class DeliveryTracker"
+      }
+    },
+    {
+      "name": "MailPost Email Client",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "MailPostClient().send(EmailMessage(...))",
+      "location": {
+        "path": "src/notifications/email.py",
+        "lines": "30-60",
+        "quote": "class MailPostClient"
+      }
+    },
+    {
+      "name": "TextRelay SMS Client",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "TextRelayClient().send(SmsMessage(...))",
+      "location": {
+        "path": "src/notifications/sms.py",
+        "lines": "28-53",
+        "quote": "class TextRelayClient"
+      }
+    },
+    {
+      "name": "Versioned Template Store",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "TemplateStore().render(name, variables)",
+      "location": {
+        "path": "src/notifications/templates.py",
+        "lines": "20-43",
+        "quote": "class TemplateStore"
+      }
+    },
+    {
+      "name": "Notification Queue Worker",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "run_forever(r, tracker, senders, stop)",
+      "location": {
+        "path": "src/notifications/worker.py",
+        "lines": "85-92",
+        "quote": "def run_forever"
+      }
+    }
+  ],
+  "open_questions": [
+    "Why FastAPI, Jinja2 and TextRelay? Were alternatives compared?",
+    "Why were retries raised from 3 to 5 in v2.1.0? Was there an incident?",
+    "Why was push removed instead of finished, and is it expected to come back?",
+    "Is HMAC the long-term auth for callers, or is OAuth2 planned?",
+    "Why does the worker run inside the API process? Is the service deployed as a single replica? With several replicas, each one has its own in-memory tracker, so a status lookup can miss messages another replica sent.",
+    "When will statuses and templates move to PostgreSQL, as the architecture doc describes?",
+    "Does TextRelay de-duplicate on client_ref? At-least-once delivery means an SMS can be sent twice otherwise.",
+    "Who owns fixing the missing webhook signature check?"
+  ]
+}

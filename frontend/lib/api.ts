@@ -1,4 +1,15 @@
-import type { AgentResponse, ChunkView, DevUser, Health, Project, ReviewDecisionKind, ReviewList, StepEvent } from "./types";
+import type {
+  AgentResponse,
+  ChunkView,
+  DevUser,
+  Health,
+  Project,
+  ReviewDecisionKind,
+  ReviewList,
+  StepEvent,
+  SystemDetail,
+  SystemSummary,
+} from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8010";
 const UNREACHABLE = `Can't reach the agent API at ${API_URL}. Start everything with ./scripts/dev.sh and try again.`;
@@ -77,6 +88,8 @@ export const api = {
     stream("/api/v1/features/discover/stream", user, { project_id: projectId, requirement }, onStep, signal),
   chunk: (user: string, chunkId: string) => call<ChunkView>(`/api/v1/chunks/${chunkId}`, user),
   reviews: (user: string) => call<ReviewList>("/api/v1/reviews", user),
+  systems: (user: string) => call<SystemSummary[]>("/api/v1/systems", user),
+  system: (user: string, project: string) => call<SystemDetail>(`/api/v1/systems/${project}`, user),
   review: (user: string, runId: string) => call<AgentResponse>(`/api/v1/reviews/${runId}`, user),
   decide: (user: string, runId: string, decision: ReviewDecisionKind, reason: string) =>
     call<AgentResponse>(`/api/v1/reviews/${runId}/decision`, user, {

@@ -19,7 +19,8 @@ from agent.sources import SourcePack, cited_in
 from agent.state import EnterpriseAgentState, Intent
 
 log = logging.getLogger(__name__)
-MAX_SOURCES = 12
+MAX_CARD_SOURCES = 2
+MAX_SOURCES = 12 + MAX_CARD_SOURCES
 
 
 class Conflict(BaseModel):
@@ -39,12 +40,16 @@ class GroundedAnswer(BaseModel):
 def _hits(state: EnterpriseAgentState) -> list[dict]:
     if Intent(state["intent"]) == Intent.POLICY_SEARCH:
         return state.get("retrieved_policies", [])
-    # Interleave docs and code so both kinds make it under the source cap.
-    docs, code = state.get("retrieved_documents", []), state.get("retrieved_code", [])
+    # System card sections come first but in their own small budget, so they never push out the documents and
+    # code they summarise. Then docs and code are interleaved so both kinds make it under the source cap.
+    every = state.get("retrieved_documents", [])
+    cards = [h for h in every if h.get("citation", {}).get("doc_type") == "system_card"][:MAX_CARD_SOURCES]
+    docs = [h for h in every if h.get("citation", {}).get("doc_type") != "system_card"]
+    code = state.get("retrieved_code", [])
     mixed = []
     for i in range(max(len(docs), len(code))):
         mixed += docs[i : i + 1] + code[i : i + 1]
-    return state.get("retrieved_policies", []) + mixed
+    return cards + state.get("retrieved_policies", []) + mixed
 
 
 def _rules_answer(pack: SourcePack, ids: list[str]) -> dict:

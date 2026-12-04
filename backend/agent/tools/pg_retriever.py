@@ -32,6 +32,7 @@ SELECT c.id AS chunk_id, c.chunk_index, c.content, c.section, c.start_line, c.en
        d.id AS document_id, d.doc_type, d.title, d.path, d.version, d.effective_date, d.status, d.commit_sha,
        d.indexed_at, d.metadata->>'evidence_type' AS evidence_type, d.metadata->>'repo_url' AS repo_url,
        d.metadata->>'path_in_repo' AS path_in_repo, d.metadata->>'superseded_by' AS superseded_by,
+       d.metadata->>'card_state' AS card_state, d.metadata->>'card_status' AS card_status,
        p.slug AS project
 FROM document_chunks c
 JOIN documents d ON d.id = c.document_id
@@ -41,13 +42,14 @@ WHERE c.organization_id = :org AND d.status <> 'deleted' AND {scope}
 
 SCOPES = {
     "policy": "d.doc_type = 'policy' AND d.project_id IS NULL",
-    "project_docs": "d.repository_id IS NULL AND d.project_id = ANY(CAST(:pids AS uuid[]))",
+    "project_docs": "d.repository_id IS NULL AND d.doc_type <> 'system_card' AND d.project_id = ANY(CAST(:pids AS uuid[]))",
+    "cards": "d.doc_type = 'system_card' AND d.project_id = ANY(CAST(:pids AS uuid[]))",
     "code": "d.repository_id IS NOT NULL AND d.project_id = ANY(CAST(:pids AS uuid[]))",
     "any_project": "d.project_id = ANY(CAST(:pids AS uuid[]))",
 }
 
 SOURCE_TYPE = {"policy": "policy", "readme": "readme", "code": "code", "test": "test",
-               "release_notes": "release_notes", "config": "config"}
+               "release_notes": "release_notes", "config": "config", "system_card": "system_card"}
 
 
 def _or_tsquery(query: str) -> str:
@@ -79,6 +81,8 @@ def _citation(r: dict) -> dict:
             "document_id": str(r["document_id"]),
             "chunk_id": str(r["chunk_id"]),
             "indexed_at": r["indexed_at"].isoformat() if r["indexed_at"] else None,
+            "card_state": r.get("card_state"),
+            "card_status": r.get("card_status"),
         }.items()
         if v is not None
     }
@@ -231,6 +235,11 @@ class PgRetriever:
     def search_project_docs(self, query, access, projects=None, k=8):
         pids = self._authorized_ids(access, projects)
         return self._hybrid("project_docs", query, access, pids, k) if pids else []
+
+    def search_cards(self, query, access, projects=None, k=4):
+        """System card sections (how it is built and why) for the projects the user can read."""
+        pids = self._authorized_ids(access, projects)
+        return self._hybrid("cards", query, access, pids, k) if pids else []
 
     def search_code(self, query, access, projects=None, k=8):
         pids = self._authorized_ids(access, projects)

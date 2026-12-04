@@ -1,0 +1,75 @@
+# Keeps .knowledge/system-card.json current. Copy to .github/workflows/ in a repository that has the
+# capture-system skill under .claude/skills/capture-system/ and a reviewed card. See ci/README.md.
+name: Update system card
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write        # push the update branch
+  pull-requests: write   # open the pull request
+
+concurrency:
+  group: system-card
+  cancel-in-progress: true
+
+env:
+  SKILL: .claude/skills/capture-system
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the plan diffs against the commit the card was written at
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # No model involved: diff since the card's commit, new dependencies, routes, settings.
+      # action=none (nothing changed), skip (tests or docs only) or update.
+      - name: Plan
+        id: plan
+        run: python3 "$SKILL/scripts/changes.py" plan . --out "$RUNNER_TEMP/plan.json"
+
+      - name: Install Claude Code
+        if: steps.plan.outputs.action == 'update'
+        run: npm install -g @anthropic-ai/claude-code
+
+      # Rewrites only the sections the changed files feed and keeps developer answers whose evidence still
+      # checks out. New decisions get "not recorded" and become questions in the pull request.
+      - name: Update the card
+        if: steps.plan.outputs.action == 'update'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: >
+          claude -p "/capture-system --update --auto"
+          --allowedTools "Read,Write,Edit,Glob,Grep,Bash(python3:*),Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*)"
+          --max-turns 80
+
+      # Fails the job if any evidence span is broken, so a bad card never reaches a pull request.
+      - name: Check and render
+        if: steps.plan.outputs.action == 'update'
+        run: python3 "$SKILL/scripts/card.py" render .knowledge/system-card.json
+
+      - name: Write the pull request description
+        if: steps.plan.outputs.action == 'update'
+        run: python3 "$SKILL/scripts/changes.py" pr-body . --plan "$RUNNER_TEMP/plan.json" --out "$RUNNER_TEMP/body.md"
+
+      # A pull request, never a direct commit: the owner reviews the card and answers the "why" questions.
+      # Owners are requested automatically when CODEOWNERS covers .knowledge/.
+      - name: Open or update the pull request
+        if: steps.plan.outputs.action == 'update'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: system-card/update
+          add-paths: .knowledge/
+          commit-message: "docs(system-card): refresh after ${{ github.sha }}"
+          title: "Update the system card"
+          body-path: ${{ runner.temp }}/body.md
+          labels: system-card

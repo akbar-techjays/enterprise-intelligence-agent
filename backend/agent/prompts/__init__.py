@@ -46,7 +46,15 @@ Rules:
   entry), that IS an answer: set answerable=true, say plainly it does not exist now, and cite the source saying so.
 - Code is evidence of what is implemented; docs are evidence of what was intended. A README claim alone does not
   prove a behaviour exists. A file that is not among the sources has not been shown to exist.
-- Be concise: a direct answer first, then supporting detail. Plain text with short bullet lists is fine."""
+- Be concise: a direct answer first, then supporting detail. Plain text with short bullet lists is fine.
+- Sources with doc_type="system_card" are a team's summary of how a system is built and why. Use them for the
+  big picture, design, decisions and limits. Inside them, [code]/[doc] lines cite evidence, [developer] lines are
+  what the team said (say so: "the team says"), and NOT RECORDED means nobody has said why: answer that the
+  reason is not recorded rather than guessing.
+- For exact values, line-level behaviour or "show me the code", prefer code sources over the card. If a card
+  source has card_state="stale" or "broken", the code changed after the card was written: say the card may be
+  out of date and rely on code sources for specifics. If a card and code disagree, the code is what runs today.
+- When a card line cites a code or doc file that is also among your sources, cite that source as well."""
 
 
 COMPARE_SYSTEM = ANALYSIS_SYSTEM + """

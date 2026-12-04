@@ -1,0 +1,2371 @@
+{
+  "card_version": "1.0",
+  "source": {
+    "commit_sha": "dd2837e82a0bf5565b1b4b4b91ea30b7262d4061",
+    "files_digest": "1b0b929202a0ccfd294afb4b38fe43736a39ae00c61d8fe538c87142f91884d9",
+    "generated_at": "2026-12-04",
+    "generator": "capture-system skill",
+    "status": "draft",
+    "reviewed_by": null,
+    "reviewed_at": null
+  },
+  "system": {
+    "name": "Netflix Dispatch",
+    "repo": "dispatch",
+    "project_id": "dispatch",
+    "owner": "The Dispatch Team at Netflix (README sign-off; repository archived)",
+    "summary": {
+      "text": "Incident and signal management platform: it orchestrates existing tools (Slack, Google Workspace, Jira, PagerDuty and others) to create channels, documents, tickets and groups for each incident or case, assemble participants, send notifications and track tasks. A FastAPI backend with a Vue web UI, PostgreSQL storage and a plugin system for every integration. The README says the repository is archived and read-only from 1 September 2025.",
+      "source": "doc",
+      "evidence": [
+        {
+          "path": "README.md",
+          "lines": "30",
+          "quote": "deeply integrating with existing tools"
+        },
+        {
+          "path": "README.md",
+          "lines": "32",
+          "quote": "creating resources, assembling participants"
+        },
+        {
+          "path": "README.md",
+          "lines": "3",
+          "quote": "archived and marked as read-only on September 1, 2025"
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": "8",
+          "quote": "incident management and orchestration platform"
+        }
+      ],
+      "by": null
+    },
+    "consumers": [
+      {
+        "text": "Netflix used it to manage security incidents; the README speaks of 'us' managing security incidents.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "README.md",
+            "lines": "30",
+            "quote": "Dispatch helps us effectively manage security incidents"
+          },
+          {
+            "path": "README.md",
+            "lines": "18",
+            "quote": "The Dispatch Team at Netflix"
+          }
+        ],
+        "by": null
+      },
+      {
+        "text": "Incident responders through Slack slash commands, shortcuts and interactive messages, and through the Vue web UI served from the same process.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/plugins/dispatch_slack/incident/interactive.py",
+            "lines": "175",
+            "quote": "app.command(config.slack_command_report_incident"
+          },
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "265-266",
+            "quote": "frontend.mount(\"/\", StaticFiles(directory=STATIC_DIR)"
+          }
+        ],
+        "by": null
+      },
+      {
+        "text": "Detection systems that send security signals, either by POST /api/v1/{organization}/signals/instances or through an AWS SQS queue.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/signal/views.py",
+            "lines": "70-72",
+            "quote": "@router.post(\"/instances\", response_model=SignalInstanceRead)"
+          },
+          {
+            "path": "src/dispatch/plugins/dispatch_aws/plugin.py",
+            "lines": "45-48",
+            "quote": "description = \"Uses SQS to consume signals.\""
+          }
+        ],
+        "by": null
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "ASGI app and middleware (main.py)",
+      "responsibility": {
+        "text": "Builds three FastAPI apps: the outer app (HSTS header, rate limiter), the API mounted at /api/v1, and the frontend that serves the built Vue bundle and falls back to index.html. API middleware opens a per-request SQLAlchemy session bound to the organization's schema, commits on success and rolls back on exceptions; Sentry, metrics and exception middleware wrap it. Plugins are installed and their event routes added at import time.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "56-59",
+            "quote": "app = FastAPI(exception_handlers=exception_handlers"
+          },
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "76-83",
+            "quote": "root_path=\"/api/v1\""
+          },
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "112-113",
+            "quote": "async def db_session_middleware"
+          },
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "255-262",
+            "quote": "install_plugin_events(api_router)"
+          },
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "268-269",
+            "quote": "app.mount(\"/api/v1\", app=api)"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "API routers (api.py)",
+      "responsibility": {
+        "text": "One router per domain (incidents, cases, signals, plugins, users, tags, workflows, costs, data sources and more), mostly under /{organization}/... and behind the get_current_user dependency.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/api.py",
+            "lines": "98-100",
+            "quote": "prefix=\"/{organization}\", dependencies=[Depends(get_organization_path)]"
+          },
+          {
+            "path": "src/dispatch/api.py",
+            "lines": "175-177",
+            "quote": "incident_router, prefix=\"/incidents\", tags=[\"incidents\"]"
+          },
+          {
+            "path": "src/dispatch/api.py",
+            "lines": "262-264",
+            "quote": "authenticated_organization_api_router, dependencies=[Depends(get_current_user)]"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Domain packages (incident, case, signal, ...)",
+      "responsibility": {
+        "text": "Code is grouped by subject: each package holds its models, views (routes), service (database access) and flows (orchestration across plugins).",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/contributing/core.mdx",
+            "lines": "20",
+            "quote": "all of the `definitions` code \\(models, views, services\\)"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Incident flows (incident/flows.py)",
+      "responsibility": {
+        "text": "Creates every external resource for an incident (ticket, tactical and notification groups, storage folder, incident document, conference, conversation, bookmarks, participant canvas), pages the commander, and runs the active, stable and closed status flows.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/incident/flows.py",
+            "lines": "179-185",
+            "quote": "Creates all resources required for incidents."
+          },
+          {
+            "path": "src/dispatch/incident/flows.py",
+            "lines": "724-730",
+            "quote": "def status_flow_dispatcher("
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Case flows (case/flows.py)",
+      "responsibility": {
+        "text": "Creates case resources, pages the case type's oncall service when the priority asks for it, auto-closes cases whose type has auto_close, runs status transitions and escalates a case into an incident.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/case/flows.py",
+            "lines": "281-290",
+            "quote": "def case_new_create_flow("
+          },
+          {
+            "path": "src/dispatch/case/flows.py",
+            "lines": "726-733",
+            "quote": "def case_status_transition_flow_dispatcher("
+          },
+          {
+            "path": "src/dispatch/case/flows.py",
+            "lines": "1066-1076",
+            "quote": "def case_to_incident_escalate_flow("
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Signals (signal/)",
+      "responsibility": {
+        "text": "Stores incoming signal instances, extracts entities, applies snooze and deduplication filters, and creates a case when the signal definition has create_case set.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/signal/flows.py",
+            "lines": "45-50",
+            "quote": "def signal_instance_create_flow("
+          },
+          {
+            "path": "src/dispatch/signal/service.py",
+            "lines": "870",
+            "quote": "def filter_signal(*, db_session: Session, signal_instance: SignalInstance) -> bool:"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Plugin framework (plugins/base, plugin/)",
+      "responsibility": {
+        "text": "Plugins are Python entry points in the dispatch.plugins group, registered in a process-wide PluginManager. Each project enables plugin instances, whose configuration is stored AES-encrypted in the database. Flows look up the single enabled instance of a type (conversation, ticket, storage, oncall, artificial-intelligence, ...) for the project.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/common/utils/cli.py",
+            "lines": "19-27",
+            "quote": "entry_points().select(group=\"dispatch.plugins\")"
+          },
+          {
+            "path": "src/dispatch/plugin/models.py",
+            "lines": "91-93",
+            "quote": "StringEncryptedType(key=str(DISPATCH_ENCRYPTION_KEY), engine=AesEngine"
+          },
+          {
+            "path": "src/dispatch/plugin/service.py",
+            "lines": "52-63",
+            "quote": "def get_active_instance("
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Slack integration (plugins/dispatch_slack)",
+      "responsibility": {
+        "text": "Largest plugin: a Slack Bolt app handling events, slash commands, actions and menus for incidents, cases and feedback, reached through /{organization}/events/slack/*; requests are matched to a plugin instance by verifying the Slack signing secret. A Socket Mode process is also available via `dispatch server slack`.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+            "lines": "52-62",
+            "quote": "def get_request_handler(request: Request, body: bytes, organization: str)"
+          },
+          {
+            "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+            "lines": "79-82",
+            "quote": "\"/slack/event\","
+          },
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "1139-1144",
+            "quote": "from slack_bolt.adapter.socket_mode import SocketModeHandler"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "AI service (ai/service.py)",
+      "responsibility": {
+        "text": "Generates incident summaries from the post-incident review document, case signal summaries, tag recommendations, read-in summaries and tactical reports through the project's artificial-intelligence plugin. Prompts can be overridden per project in the database; prompts are truncated to the model's token limit with tiktoken.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/ai/service.py",
+            "lines": "358",
+            "quote": "def generate_incident_summary(incident: Incident, db_session: Session) -> str:"
+          },
+          {
+            "path": "src/dispatch/ai/service.py",
+            "lines": "409-415",
+            "quote": "Check for enabled prompt in database"
+          },
+          {
+            "path": "src/dispatch/ai/service.py",
+            "lines": "133-141",
+            "quote": "def prepare_prompt_for_model(prompt: str, model_name: str) -> str:"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Authentication (auth/ and dispatch_core auth plugins)",
+      "responsibility": {
+        "text": "get_current_user asks the configured authentication provider plugin for the user's email (basic JWT, PKCE/OIDC, trusted header, or AWS ALB) and creates the user on first sight. Roles per organization are Owner, Manager, Admin and Member; permission classes guard individual routes.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/auth/service.py",
+            "lines": "256-275",
+            "quote": "auth_plugin = plugins.get(DISPATCH_AUTHENTICATION_PROVIDER_SLUG)"
+          },
+          {
+            "path": "src/dispatch/enums.py",
+            "lines": "52-56",
+            "quote": "class UserRoles(DispatchEnum):"
+          },
+          {
+            "path": "src/dispatch/auth/permissions.py",
+            "lines": "109",
+            "quote": "class PermissionsDependency(object):"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Scheduler (scheduler.py and */scheduled.py)",
+      "responsibility": {
+        "text": "A separate `dispatch scheduler start` process runs periodic jobs (reminders, cost calculation, syncs, reports) with the `schedule` library on a 100-thread pool; each job iterates over every organization schema and project.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/scheduler.py",
+            "lines": "28-29",
+            "quote": "self.pool = ThreadPool(processes=num_workers)"
+          },
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "728-732",
+            "quote": "def start_tasks(tasks, exclude, eager):"
+          },
+          {
+            "path": "src/dispatch/decorators.py",
+            "lines": "34-46",
+            "quote": "for organization in organization_service.get_all(db_session=db_session):"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Database and migrations (database/)",
+      "responsibility": {
+        "text": "PostgreSQL through SQLAlchemy. Shared tables live in the dispatch_core schema; each organization gets its own schema dispatch_organization_<slug> with all tenant tables and full-text search, versioned by separate core and tenant Alembic revision trees.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/database/manage.py",
+            "lines": "137-151",
+            "quote": "connection.execute(CreateSchema(schema_name, if_not_exists=True))"
+          },
+          {
+            "path": "src/dispatch/organization/models.py",
+            "lines": "15",
+            "quote": "__table_args__ = {\"schema\": \"dispatch_core\"}"
+          },
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "220-227",
+            "quote": "ALEMBIC_TENANT_REVISION_PATH = config("
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "Web UI (src/dispatch/static/dispatch)",
+      "responsibility": {
+        "text": "Vue 3 single-page app with Vuetify, Vuex and Vue Router, built with Vite and served as static files by the backend.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/static/dispatch/package.json",
+            "lines": "74",
+            "quote": "\"vue\": \"^3.4.12\""
+          },
+          {
+            "path": "src/dispatch/static/dispatch/package.json",
+            "lines": "102",
+            "quote": "\"vite\": \"^5.0.11\""
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "CLI (cli.py)",
+      "responsibility": {
+        "text": "`dispatch` command: server start/develop/slack, scheduler, signals consume/process, database init/upgrade/restore, plugins and user management.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "pyproject.toml",
+            "lines": "121-122",
+            "quote": "dispatch = \"dispatch.cli:entrypoint\""
+          },
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "870",
+            "quote": "dispatch_server.add_command(uvicorn.main, name=\"start\")"
+          },
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "873-875",
+            "quote": "@dispatch_cli.group(\"signals\")"
+          }
+        ],
+        "by": null
+      }
+    }
+  ],
+  "flows": [
+    {
+      "name": "Reporting an incident (web UI or API)",
+      "steps": [
+        {
+          "step": {
+            "text": "POST /api/v1/{organization}/incidents stores the incident (creating the reporter as an individual if missing) and returns immediately.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/views.py",
+                "lines": "117-145",
+                "quote": "incident = create(db_session=db_session, incident_in=incident_in)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "A FastAPI background task in the same web process then runs incident_create_flow (or the stable or closed variant, depending on the initial status).",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/views.py",
+                "lines": "147-158",
+                "quote": "incident_create_flow, incident_id=incident.id, organization_slug=organization"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The background_task decorator opens a session on the organization's schema, because the request session is already closed.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/decorators.py",
+                "lines": "101-113",
+                "quote": "None: f\"dispatch_organization_{kwargs['organization_slug']}\""
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "incident_create_resources creates the ticket, tactical and notifications groups, storage folder, incident document, conference and conversation, each through the project's enabled plugin of that type, then sets the channel topic and bookmarks.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "186-188",
+                "quote": "ticket_flows.create_incident_ticket(incident=incident, db_session=db_session)"
+              },
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "208-215",
+                "quote": "group_type=GroupType.tactical,"
+              },
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "264-267",
+                "quote": "conversation_flows.create_incident_conversation(incident=incident"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Reporter, commander, liaison and scribe are added to the tactical group and the channel and get welcome messages; suggested participants are added as observers; a participants canvas is created.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "303-311",
+                "quote": "roles = [\"reporter\", \"commander\", \"liaison\", \"scribe\"]"
+              },
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "347-356",
+                "quote": "participant_role=ParticipantRoleType.observer,"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Notifications go out and, if the incident priority has page_commander, the oncall plugin (PagerDuty or Opsgenie) pages the commander's service.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "411-426",
+                "quote": "if incident.incident_priority.page_commander:"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Incident status changes",
+      "steps": [
+        {
+          "step": {
+            "text": "PUT /incidents/{id} saves the change and runs incident_update_flow in a background task, which dispatches on the previous and current status.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/views.py",
+                "lines": "205-214",
+                "quote": "incident_update_flow,"
+              },
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "724-730",
+                "quote": "def status_flow_dispatcher("
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Moving to Stable sets stable_at, updates the incident document and creates the post-incident review document unless the incident type is excluded from review.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "529-558",
+                "quote": "if incident_type.exclude_from_review:"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Moving to Closed deactivates participants, archives the channel, opens or makes read-only the documents if the storage plugin says so, closes linked cases, asks for feedback and asks the AI plugin for a summary.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "563-574",
+                "quote": "conversation_flows.archive_conversation(subject=incident, db_session=db_session)"
+              },
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "591-598",
+                "quote": "case.status = CaseStatus.closed"
+              },
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "612-613",
+                "quote": "ai_service.generate_incident_summary(incident=incident, db_session=db_session)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Closing an active incident runs the stable flow first; reopening a closed incident un-archives the channel and reactivates participants.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "753-756",
+                "quote": "if previous_status == IncidentStatus.active:"
+              },
+              {
+                "path": "src/dispatch/incident/flows.py",
+                "lines": "733-736",
+                "quote": "reactivate_incident_participants(incident=incident, db_session=db_session)"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Signal to case",
+      "steps": [
+        {
+          "step": {
+            "text": "A signal arrives either by POST /signals/instances (rate-limited to 1000/minute, matched to a signal definition by externalId or variant, else the default definition) or from the AWS SQS consumer, which long-polls the queue and deletes only messages it stored.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/signal/views.py",
+                "lines": "70-72",
+                "quote": "@limiter.limit(\"1000/minute\")"
+              },
+              {
+                "path": "src/dispatch/signal/views.py",
+                "lines": "86-102",
+                "quote": "signal_definition = signal_service.get_default("
+              },
+              {
+                "path": "src/dispatch/plugins/dispatch_aws/plugin.py",
+                "lines": "64-70",
+                "quote": "WaitTimeSeconds=20,"
+              },
+              {
+                "path": "src/dispatch/plugins/dispatch_aws/plugin.py",
+                "lines": "154-155",
+                "quote": "client.delete_message_batch(QueueUrl=queue_url, Entries=entries)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The `dispatch signals process` loop picks up to 500 unprocessed instances per organization (no filter action, no case) in creation order and runs signal_instance_create_flow on each.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/cli.py",
+                "lines": "990-1007",
+                "quote": ".limit(500)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The flow extracts entities, then applies snooze and deduplication filters; a filtered instance stops there, as do canary signals and definitions without create_case.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/signal/flows.py",
+                "lines": "63-70",
+                "quote": "entities = entity_service.find_entities("
+              },
+              {
+                "path": "src/dispatch/signal/flows.py",
+                "lines": "72-95",
+                "quote": "if not signal_instance.signal.create_case:"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Without a custom deduplication rule, instances of the same signal within a 1-hour window are grouped together regardless of entities.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/signal/service.py",
+                "lines": "874-878",
+                "quote": "grouping all signal instances together for a 1-hour window"
+              },
+              {
+                "path": "src/dispatch/signal/service.py",
+                "lines": "810",
+                "quote": "default_dedup_window = datetime.now(timezone.utc) - timedelta(hours=1)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Case type, priority, oncall service and conversation target are taken from the instance, then the signal definition, then the case type; the oncall service resolves the assignee.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/signal/flows.py",
+                "lines": "97-128",
+                "quote": "email = service_flows.resolve_oncall(service=oncall_service, db_session=db_session)"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Case lifecycle and escalation",
+      "steps": [
+        {
+          "step": {
+            "text": "A new case gets a ticket and its participants resolved; group, storage folder and case document are only created when create_all_resources is set.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "294-311",
+                "quote": "create_all_resources=create_all_resources,"
+              },
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "1255-1291",
+                "quote": "if create_all_resources:"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "If the case priority has page_assignee, the case type's oncall service is paged through the oncall plugin; a case type with auto_close closes the case immediately.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "319-338",
+                "quote": "if case.case_priority.page_assignee:"
+              },
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "365-367",
+                "quote": "case_auto_close_flow(case=case, db_session=db_session)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Status moves through New, Triage, Escalated, Stable and Closed; a match statement on (previous, current) runs the right flows and silently ignores unexpected pairs.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/case/enums.py",
+                "lines": "4-9",
+                "quote": "class CaseStatus(DispatchEnum):"
+              },
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "742-749",
+                "quote": "match (previous_status, current_status):"
+              },
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "879-880",
+                "quote": "case (_, _):"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Escalating creates an active incident from the case (title, description and priority carried over), reuses the case channel if it has one, runs the incident create flow, copies the case timeline and adds case participants to the incident.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "1097-1106",
+                "quote": "incident = incident_service.create(db_session=db_session, incident_in=incident_in)"
+              },
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "967-979",
+                "quote": "incident.conversation = case.conversation"
+              },
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "986-987",
+                "quote": "copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)"
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Closing sets closed_at, archives a dedicated channel, updates the ticket and applies the storage plugin's open-on-close and read-only settings for open cases.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/case/flows.py",
+                "lines": "649-683",
+                "quote": "if storage_plugin.configuration.open_on_close:"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Slack interaction",
+      "steps": [
+        {
+          "step": {
+            "text": "Slack posts to /api/v1/{organization}/events/slack/event (or command, action, menu). Plugin event routers are mounted under /{organization}/events.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/common/utils/cli.py",
+                "lines": "12-16",
+                "quote": "api.include_router(plugin.events, prefix=\"/{organization}/events\", tags=[\"events\"])"
+              },
+              {
+                "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+                "lines": "79-82",
+                "quote": "\"/slack/event\","
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "The handler loads every enabled slack-conversation instance in the organization and picks the one whose signing secret validates the request; otherwise it returns 403.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+                "lines": "40-49",
+                "quote": "verifier.is_valid_request(body, headers)"
+              },
+              {
+                "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+                "lines": "73-76",
+                "quote": "\"Invalid request signature\""
+              }
+            ],
+            "by": null
+          }
+        },
+        {
+          "step": {
+            "text": "Events and commands are acknowledged at once and handled by the Bolt app in a background task; actions and menus are handled synchronously.",
+            "source": "code",
+            "evidence": [
+              {
+                "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+                "lines": "95-101",
+                "quote": "task = BackgroundTask(handler.handle, req=request, body=body)"
+              },
+              {
+                "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+                "lines": "133-136",
+                "quote": "return handler.handle(req=request, body=body)"
+              }
+            ],
+            "by": null
+          }
+        }
+      ]
+    }
+  ],
+  "diagrams": [
+    {
+      "title": "Architecture",
+      "kind": "mermaid",
+      "source": "flowchart LR\n  ui[\"Vue 3 web UI<br/>static/dispatch\"] -->|\"/api/v1\"| api[\"FastAPI api<br/>main.py + api.py\"]\n  slack[\"Slack\"] -->|\"/{org}/events/slack/*\"| slackp[\"Slack plugin<br/>Bolt app\"]\n  slackp --> flows\n  detect[\"Detection systems\"] -->|\"POST /signals/instances\"| api\n  sqs[(\"AWS SQS\")] -->|\"dispatch signals consume\"| sigc[\"SQS signal consumer\"]\n  api -->|BackgroundTasks| flows[\"incident / case / signal flows\"]\n  proc[\"dispatch signals process\"] --> flows\n  sched[\"dispatch scheduler start<br/>schedule + ThreadPool\"] --> flows\n  api --> db[(\"PostgreSQL<br/>dispatch_core + dispatch_organization_slug schemas\")]\n  sigc --> db\n  flows --> db\n  flows --> plugins[\"Plugin instances per project<br/>conversation, ticket, storage, document,<br/>group, conference, oncall, email, AI\"]\n  plugins --> ext[\"Slack, Jira, Google Drive/Docs/Groups/Gmail/Calendar,<br/>PagerDuty, Opsgenie, Zoom, Teams, OpenAI\"]",
+      "derived_from": [
+        {
+          "path": "src/dispatch/main.py",
+          "lines": "268-269",
+          "quote": "app.mount(\"/api/v1\", app=api)"
+        },
+        {
+          "path": "src/dispatch/common/utils/cli.py",
+          "lines": "12-16",
+          "quote": "prefix=\"/{organization}/events\""
+        },
+        {
+          "path": "src/dispatch/incident/views.py",
+          "lines": "155-158",
+          "quote": "background_tasks.add_task("
+        },
+        {
+          "path": "src/dispatch/cli.py",
+          "lines": "879-880",
+          "quote": "def consume_signals():"
+        },
+        {
+          "path": "src/dispatch/cli.py",
+          "lines": "937-938",
+          "quote": "def process_signals():"
+        },
+        {
+          "path": "src/dispatch/scheduler.py",
+          "lines": "28-29",
+          "quote": "ThreadPool(processes=num_workers)"
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": "124-152",
+          "quote": "[project.entry-points.\"dispatch.plugins\"]"
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_slack/incident/interactive.py",
+          "lines": "1193",
+          "quote": "incident_flows.incident_add_or_reactivate_participant_flow("
+        }
+      ]
+    },
+    {
+      "title": "Incident creation",
+      "kind": "mermaid",
+      "source": "sequenceDiagram\n  participant U as Reporter (UI/Slack)\n  participant API as FastAPI /incidents\n  participant BG as Background task\n  participant P as Project plugins\n  participant DB as Postgres (org schema)\n  U->>API: POST /{org}/incidents\n  API->>DB: create incident\n  API-->>U: 200 IncidentRead\n  API->>BG: incident_create_flow(incident_id, org)\n  BG->>P: ticket.create (Jira, falls back to internal ticket)\n  BG->>P: participant-group.create (tactical, notifications)\n  BG->>P: storage + document + conference + conversation\n  BG->>P: add participants, welcome messages, canvas\n  BG->>P: oncall.page(commander service) if priority.page_commander\n  BG->>DB: commit",
+      "derived_from": [
+        {
+          "path": "src/dispatch/incident/views.py",
+          "lines": "145-158",
+          "quote": "background_tasks.add_task("
+        },
+        {
+          "path": "src/dispatch/incident/flows.py",
+          "lines": "179-267",
+          "quote": "conversation_flows.create_incident_conversation(incident=incident"
+        },
+        {
+          "path": "src/dispatch/incident/flows.py",
+          "lines": "411-438",
+          "quote": "oncall_plugin.instance.page("
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_jira/plugin.py",
+          "lines": "351-360",
+          "quote": "create_fallback_ticket_incident("
+        }
+      ]
+    },
+    {
+      "title": "Incident status",
+      "kind": "mermaid",
+      "source": "stateDiagram-v2\n  [*] --> Active\n  [*] --> Stable\n  [*] --> Closed\n  Active --> Stable: stable flow, review doc\n  Active --> Closed: stable flow then closed flow\n  Stable --> Closed: closed flow, archive channel, AI summary\n  Stable --> Active\n  Closed --> Active: un-archive, reactivate participants\n  Closed --> Stable",
+      "derived_from": [
+        {
+          "path": "src/dispatch/incident/enums.py",
+          "lines": "4-7",
+          "quote": "class IncidentStatus(DispatchEnum):"
+        },
+        {
+          "path": "src/dispatch/incident/flows.py",
+          "lines": "724-758",
+          "quote": "def status_flow_dispatcher("
+        }
+      ]
+    },
+    {
+      "title": "Case status",
+      "kind": "mermaid",
+      "source": "stateDiagram-v2\n  [*] --> New\n  New --> Triage\n  New --> Escalated\n  New --> Stable\n  New --> Closed\n  Triage --> Escalated: creates incident\n  Triage --> Stable\n  Triage --> Closed\n  Escalated --> Stable\n  Escalated --> Closed\n  Stable --> Closed\n  Closed --> New\n  Closed --> Triage\n  Closed --> Escalated\n  Closed --> Stable",
+      "derived_from": [
+        {
+          "path": "src/dispatch/case/enums.py",
+          "lines": "4-9",
+          "quote": "class CaseStatus(DispatchEnum):"
+        },
+        {
+          "path": "src/dispatch/case/flows.py",
+          "lines": "742-880",
+          "quote": "match (previous_status, current_status):"
+        }
+      ]
+    }
+  ],
+  "stack": [
+    {
+      "tech": "Python 3.11, FastAPI 0.115, Pydantic 2",
+      "used_for": {
+        "text": "Backend API, request models, CLI (click) and uvicorn server.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "pyproject.toml",
+            "lines": "17",
+            "quote": "requires-python = \">=3.11\""
+          },
+          {
+            "path": "pyproject.toml",
+            "lines": "48",
+            "quote": "\"fastapi==0.115.12\""
+          },
+          {
+            "path": "pyproject.toml",
+            "lines": "68",
+            "quote": "\"pydantic==2.11.4\""
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why FastAPI was chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "PostgreSQL with SQLAlchemy 2.0 and Alembic",
+      "used_for": {
+        "text": "All persistent state, one schema per organization, full-text search via TSVECTOR columns.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "218",
+            "quote": "postgresql+psycopg2://"
+          },
+          {
+            "path": "pyproject.toml",
+            "lines": "88",
+            "quote": "\"sqlalchemy==2.0.8\""
+          },
+          {
+            "path": "src/dispatch/incident/models.py",
+            "lines": "105-106",
+            "quote": "TSVectorType("
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why PostgreSQL and schema-per-tenant were chosen is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Vue 3, Vuetify 3, Vuex, Vite",
+      "used_for": {
+        "text": "The web UI in src/dispatch/static/dispatch.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/static/dispatch/package.json",
+            "lines": "74",
+            "quote": "\"vue\": \"^3.4.12\""
+          },
+          {
+            "path": "src/dispatch/static/dispatch/package.json",
+            "lines": "78",
+            "quote": "\"vuetify\": \"^3.4.3\""
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "schedule library with a thread pool",
+      "used_for": {
+        "text": "Periodic jobs in the scheduler process.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/scheduler.py",
+            "lines": "16",
+            "quote": "import schedule"
+          },
+          {
+            "path": "src/dispatch/scheduler.py",
+            "lines": "41",
+            "quote": "job.do(self.pool.apply_async, func)"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Why an in-process scheduler instead of a job queue is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Slack Bolt (slack_bolt, slack_sdk)",
+      "used_for": {
+        "text": "Slack conversation plugin: events, commands, modals; HTTP or Socket Mode.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/plugins/dispatch_slack/bolt.py",
+            "lines": "33",
+            "quote": "request_verification_enabled=False"
+          },
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "1193-1194",
+            "quote": "handler = SocketModeHandler("
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "OpenAI Python SDK 1.77 and tiktoken",
+      "used_for": {
+        "text": "The bundled artificial-intelligence plugin calls chat.completions; tiktoken counts and truncates prompts.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "pyproject.toml",
+            "lines": "62",
+            "quote": "\"openai==1.77.0\""
+          },
+          {
+            "path": "src/dispatch/plugins/dispatch_openai/plugin.py",
+            "lines": "43",
+            "quote": "completion = client.chat.completions.create("
+          },
+          {
+            "path": "src/dispatch/ai/service.py",
+            "lines": "5",
+            "quote": "import tiktoken"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "spaCy (blank English model)",
+      "used_for": {
+        "text": "Phrase matching of terms in text.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/nlp.py",
+            "lines": "8",
+            "quote": "nlp = spacy.blank(\"en\")"
+          },
+          {
+            "path": "src/dispatch/nlp.py",
+            "lines": "24-27",
+            "quote": "matcher = PhraseMatcher(nlp.tokenizer.vocab)"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "MJML",
+      "used_for": {
+        "text": "Generating HTML emails; needs node on the path.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/settings/server.mdx",
+            "lines": "52",
+            "quote": "Dispatch uses [MJML](https://mjml.io/documentation/) to generate its HTML emails"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Sentry, slowapi",
+      "used_for": {
+        "text": "Error reporting middleware on the API; IP-keyed rate limiting (used on signal ingest).",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "248",
+            "quote": "api.add_middleware(SentryMiddleware)"
+          },
+          {
+            "path": "src/dispatch/rate_limiter.py",
+            "lines": "5",
+            "quote": "limiter = Limiter(key_func=get_remote_address)"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    },
+    {
+      "tech": "Docker image python:3.11.13-slim-bullseye",
+      "used_for": {
+        "text": "Container image whose entry point is the dispatch CLI running `server start dispatch.main:app` on port 8000.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "lines": "67",
+            "quote": "FROM python:3.11.13-slim-bullseye"
+          },
+          {
+            "path": "Dockerfile",
+            "lines": "138-139",
+            "quote": "CMD [\"server\", \"start\", \"dispatch.main:app\", \"--host=0.0.0.0\"]"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "title": "Orchestrate existing tools instead of being a new tool",
+      "problem": {
+        "text": "Incident response involves many ad-hoc steps across tools people already use.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "README.md",
+            "lines": "28",
+            "quote": "All of the ad-hoc things you’re doing to manage incidents today"
+          }
+        ],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "Every external action goes through a plugin type (conversation, ticket, storage, document, conference, oncall, ...), enabled per project.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "pyproject.toml",
+            "lines": "124-152",
+            "quote": "[project.entry-points.\"dispatch.plugins\"]"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "To leverage people's familiarity with existing tools such as Slack, GSuite and Jira.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "README.md",
+            "lines": "30",
+            "quote": "leverage the existing familiarity of these tools to provide orchestration"
+          }
+        ],
+        "by": null
+      },
+      "consequences": [
+        {
+          "text": "Almost every flow step is a no-op with a log warning when the project has no enabled plugin of that type.",
+          "source": "code",
+          "evidence": [
+            {
+              "path": "src/dispatch/incident/flows.py",
+              "lines": "195-197",
+              "quote": "Incident channel not renamed. No conversation plugin enabled."
+            },
+            {
+              "path": "src/dispatch/incident/flows.py",
+              "lines": "427-428",
+              "quote": "No plugin of type oncall enabled."
+            }
+          ],
+          "by": null
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "title": "One PostgreSQL schema per organization",
+      "problem": {
+        "text": "The multi-tenancy requirement is not written down.",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "Each organization gets schema dispatch_organization_<slug>; requests and background jobs bind sessions with schema_translate_map.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/main.py",
+            "lines": "124-142",
+            "quote": "schema_translate_map={"
+          },
+          {
+            "path": "src/dispatch/database/manage.py",
+            "lines": "137-142",
+            "quote": "def init_schema(*, engine: Engine, organization: Organization) -> Organization:"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [
+        {
+          "text": "Migrations come in two trees (core and tenant), and scheduled jobs loop over every organization schema and every project.",
+          "source": "code",
+          "evidence": [
+            {
+              "path": "src/dispatch/cli.py",
+              "lines": "447",
+              "quote": "@click.option(\"--revision-type\", type=click.Choice([\"core\", \"tenant\"]))"
+            },
+            {
+              "path": "src/dispatch/decorators.py",
+              "lines": "34-46",
+              "quote": "schema_translate_map={None: f\"dispatch_organization_{organization.slug}\"}"
+            }
+          ],
+          "by": null
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "title": "In-process background work instead of a job queue",
+      "problem": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "Incident and case flows run as FastAPI BackgroundTasks inside the web process; periodic jobs run in a separate scheduler process using the schedule library.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/incident/views.py",
+            "lines": "155-158",
+            "quote": "background_tasks.add_task("
+          },
+          {
+            "path": "src/dispatch/scheduler.py",
+            "lines": "50-56",
+            "quote": "schedule.run_pending()"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [
+        {
+          "text": "Derived from the code: there is no durable job record, so a flow interrupted by a web process restart is not retried automatically; POST /incidents/{id}/resources exists to re-run resource creation.",
+          "source": "code",
+          "evidence": [
+            {
+              "path": "src/dispatch/decorators.py",
+              "lines": "88-94",
+              "quote": "As background tasks run in their own threads, it does not attempt"
+            },
+            {
+              "path": "src/dispatch/incident/views.py",
+              "lines": "163-178",
+              "quote": "incident_create_resources_flow, organization_slug=organization, incident_id=incident_id"
+            }
+          ],
+          "by": null
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "title": "Pluggable authentication providers",
+      "problem": {
+        "text": "Installations need either a quick start or integration with existing SSO.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/installation.mdx",
+            "lines": "85-87",
+            "quote": "Dispatch provides a \"PKCE\" authentication method to integrate existing and more robust SSO"
+          }
+        ],
+        "by": null
+      },
+      "options": [
+        "Basic (username/password, JWT)",
+        "PKCE / OIDC",
+        "Trusted HTTP header",
+        "AWS ALB"
+      ],
+      "choice": {
+        "text": "DISPATCH_AUTHENTICATION_PROVIDER_SLUG selects one auth provider plugin; the default is basic.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "102-104",
+            "quote": "default=\"dispatch-auth-provider-basic\""
+          },
+          {
+            "path": "src/dispatch/auth/service.py",
+            "lines": "258-263",
+            "quote": "auth_plugin = plugins.get(DISPATCH_AUTHENTICATION_PROVIDER_SLUG)"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Basic is provided 'to get going quickly'; PKCE for more robust SSO.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/installation.mdx",
+            "lines": "85",
+            "quote": "a \"Basic\" authentication provider that controls access via a username and password combination to get going quickly"
+          }
+        ],
+        "by": null
+      },
+      "consequences": [
+        {
+          "text": "Setting the slug empty disables authentication and every request runs as DISPATCH_AUTHENTICATION_DEFAULT_USER.",
+          "source": "code",
+          "evidence": [
+            {
+              "path": "src/dispatch/auth/service.py",
+              "lines": "261-263",
+              "quote": "No authentication provider. Default user will be used"
+            }
+          ],
+          "by": null
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "title": "Lighter resources for signal-created cases",
+      "problem": {
+        "text": "Creating all external resources for every case is expensive when signals create many cases.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "src/dispatch/case/flows.py",
+            "lines": "302-303",
+            "quote": "as it gets expensive when we have lots of them"
+          }
+        ],
+        "by": null
+      },
+      "options": [],
+      "choice": {
+        "text": "case_new_create_flow takes create_all_resources; when false, no group, storage folder or case document is created.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/case/flows.py",
+            "lines": "288",
+            "quote": "create_all_resources: bool = True,"
+          },
+          {
+            "path": "src/dispatch/case/flows.py",
+            "lines": "1255",
+            "quote": "if create_all_resources:"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "Stated in the code comment: cost when there are lots of signal cases.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "src/dispatch/case/flows.py",
+            "lines": "303",
+            "quote": "created from a Signal"
+          }
+        ],
+        "by": null
+      },
+      "consequences": [],
+      "status": "active"
+    },
+    {
+      "title": "Encrypted secrets and plugin configuration",
+      "problem": {
+        "text": "Plugins need API tokens, which are plain text in env or .env by default.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/installation.mdx",
+            "lines": "79-81",
+            "quote": "By default, these strings are in plain text"
+          }
+        ],
+        "by": null
+      },
+      "options": [
+        "plain text",
+        "kms-secret",
+        "metatron-secret"
+      ],
+      "choice": {
+        "text": "SECRET_PROVIDER can decrypt config values with AWS KMS or Netflix Metatron at start-up; plugin instance configuration is stored AES-encrypted with DISPATCH_ENCRYPTION_KEY.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "33-34",
+            "quote": "SECRET_PROVIDER = config(\"SECRET_PROVIDER\", default=None)"
+          },
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "58-72",
+            "quote": "boto3.client(\"kms\")"
+          },
+          {
+            "path": "src/dispatch/plugin/models.py",
+            "lines": "91-93",
+            "quote": "StringEncryptedType(key=str(DISPATCH_ENCRYPTION_KEY)"
+          }
+        ],
+        "by": null
+      },
+      "why": {
+        "text": "",
+        "source": "not_recorded",
+        "evidence": [],
+        "by": null
+      },
+      "consequences": [
+        {
+          "text": "Derived from the code: DISPATCH_ENCRYPTION_KEY has no default, so config loading fails without it, and changing it makes stored plugin configuration unreadable (the configuration property then logs a warning and returns None).",
+          "source": "code",
+          "evidence": [
+            {
+              "path": "src/dispatch/config.py",
+              "lines": "93",
+              "quote": "DISPATCH_ENCRYPTION_KEY = config(\"DISPATCH_ENCRYPTION_KEY\", cast=Secret)"
+            },
+            {
+              "path": "src/dispatch/plugin/models.py",
+              "lines": "135-146",
+              "quote": "return plugin.configuration_schema.parse_raw(self._configuration)"
+            }
+          ],
+          "by": null
+        }
+      ],
+      "status": "active"
+    }
+  ],
+  "configuration": [
+    {
+      "name": "DATABASE_HOSTNAME / DATABASE_CREDENTIALS / DATABASE_NAME / DATABASE_PORT",
+      "value": "required / required / dispatch / 5432",
+      "meaning": {
+        "text": "Postgres connection; credentials are 'user:password'.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "204-210",
+            "quote": "DATABASE_NAME = config(\"DATABASE_NAME\", default=\"dispatch\")"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DATABASE_ENGINE_POOL_SIZE / MAX_OVERFLOW / POOL_RECYCLE / POOL_TIMEOUT",
+      "value": "20 / 10 / 3600 / 30",
+      "meaning": {
+        "text": "SQLAlchemy connection pool sizing.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "211-217",
+            "quote": "DATABASE_ENGINE_POOL_SIZE = config"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DISPATCH_ENCRYPTION_KEY",
+      "value": null,
+      "meaning": {
+        "text": "Key for encrypting plugin instance configuration; required.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "93",
+            "quote": "DISPATCH_ENCRYPTION_KEY"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DISPATCH_AUTHENTICATION_PROVIDER_SLUG",
+      "value": "dispatch-auth-provider-basic",
+      "meaning": {
+        "text": "Which auth provider plugin authenticates API calls; empty disables auth.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "102-104",
+            "quote": "DISPATCH_AUTHENTICATION_PROVIDER_SLUG = config("
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DISPATCH_JWT_SECRET / DISPATCH_JWT_ALG / DISPATCH_JWT_EXP",
+      "value": "none / HS256 / 86400",
+      "meaning": {
+        "text": "Signing basic-auth JWTs; expiry in seconds.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "131-133",
+            "quote": "DISPATCH_JWT_EXP = config(\"DISPATCH_JWT_EXP\", cast=int, default=86400)"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "VITE_DISPATCH_AUTH_REGISTRATION_ENABLED",
+      "value": "true",
+      "meaning": {
+        "text": "When not 'false', POST /{organization}/auth/register is exposed (open self-registration).",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "96-99",
+            "quote": "DISPATCH_AUTH_REGISTRATION_ENABLED = VITE_DISPATCH_AUTH_REGISTRATION_ENABLED"
+          },
+          {
+            "path": "src/dispatch/auth/views.py",
+            "lines": "443-445",
+            "quote": "if DISPATCH_AUTH_REGISTRATION_ENABLED:"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DISPATCH_AUTHENTICATION_PROVIDER_PKCE_JWKS, DISPATCH_JWT_AUDIENCE, DISPATCH_JWT_EMAIL_OVERRIDE",
+      "value": null,
+      "meaning": {
+        "text": "PKCE/OIDC token validation settings.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "143-145",
+            "quote": "DISPATCH_AUTHENTICATION_PROVIDER_PKCE_JWKS = config("
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DISPATCH_AUTHENTICATION_PROVIDER_HEADER_NAME",
+      "value": "remote-user",
+      "meaning": {
+        "text": "Header trusted by the header auth provider.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "155-157",
+            "quote": "default=\"remote-user\""
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "SECRET_PROVIDER",
+      "value": null,
+      "meaning": {
+        "text": "kms-secret or metatron-secret to decrypt Secret-typed config values.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "33",
+            "quote": "SECRET_PROVIDER"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DISPATCH_UI_URL",
+      "value": "http://localhost:8080",
+      "meaning": {
+        "text": "Base URL used in links back to the web UI.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "92",
+            "quote": "DISPATCH_UI_URL = config(\"DISPATCH_UI_URL\", default=\"http://localhost:8080\")"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "STATIC_DIR",
+      "value": "<package>/static/dispatch/dist",
+      "meaning": {
+        "text": "Built web UI to serve; empty serves no UI.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "195-198",
+            "quote": "STATIC_DIR = config(\"STATIC_DIR\", default=DEFAULT_STATIC_DIR)"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "METRIC_PROVIDERS, SENTRY_*",
+      "value": "",
+      "meaning": {
+        "text": "Metric sinks and Sentry error reporting.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "170-171",
+            "quote": "SENTRY_DSN = config(\"SENTRY_DSN\", default=\"\")"
+          },
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "201",
+            "quote": "METRIC_PROVIDERS = config"
+          }
+        ],
+        "by": null
+      }
+    },
+    {
+      "name": "DISPATCH_MARKDOWN_IN_INCIDENT_DESC / DISPATCH_ESCAPE_HTML",
+      "value": "False / None",
+      "meaning": {
+        "text": "Markdown in incident descriptions; enabling it turns HTML escaping off unless set explicitly.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "110-120",
+            "quote": "Disabling HTML escaping, due to Markdown was enabled explicitly."
+          }
+        ],
+        "by": null
+      }
+    }
+  ],
+  "limits": [
+    {
+      "text": "The project is archived: read-only from 1 September 2025, no issues or pull requests accepted.",
+      "source": "doc",
+      "evidence": [
+        {
+          "path": "README.md",
+          "lines": "3",
+          "quote": "archived and marked as read-only on September 1, 2025"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Derived from the code: `dispatch signals consume` calls each enabled signal-consumer instance's consume() one after another, and the AWS SQS consumer's consume() is an endless loop, so only the first project and plugin reached actually consumes; the others never start.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/cli.py",
+          "lines": "911-926",
+          "quote": "plugin.instance.consume(db_session=session, project=project)"
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_aws/plugin.py",
+          "lines": "64",
+          "quote": "while True:"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Derived from the code: `dispatch signals process` reads the organization list once at start (new organizations need a restart) and loops with no sleep between passes. A separate main_processing_loop in signal/flows.py, which does refresh organizations and sleep, is not called anywhere in src.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/cli.py",
+          "lines": "977-980",
+          "quote": "organizations = get_all_organizations(db_session=SessionLocal())"
+        },
+        {
+          "path": "src/dispatch/signal/flows.py",
+          "lines": "423-428",
+          "quote": "def main_processing_loop() -> None:"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Derived from the code: SQS messages that fail parsing or validation are skipped without being deleted, so SQS redelivers them after the 40-second visibility timeout; Dispatch has no dead-letter handling of its own here.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/plugins/dispatch_aws/plugin.py",
+          "lines": "87-89",
+          "quote": "log.exception(f\"Unable to extract signal data from SQS message: {e}\")"
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_aws/plugin.py",
+          "lines": "68",
+          "quote": "VisibilityTimeout=40,"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Derived from the code: the AI service and the bundled OpenAI plugin do not match. The service reads configuration.chat_completion_model and calls chat_completion(prompt=..., system_message=...), but OpenAIConfiguration has only api_key, model and system_message, chat_completion takes only prompt, and the plugin reads self.api_key and self.model, which nothing sets. AI features likely need a different AI plugin (for example the netflix extra's internal plugins).",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/ai/service.py",
+          "lines": "420-426",
+          "quote": "genai_plugin.instance.configuration.chat_completion_model"
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_openai/config.py",
+          "lines": "9-13",
+          "quote": "api_key: SecretStr = Field"
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_openai/plugin.py",
+          "lines": "39-40",
+          "quote": "client = OpenAI(api_key=self.api_key)"
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": "117-118",
+          "quote": "\"dispatch-internal-plugins\","
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "AI incident summaries are skipped for restricted or duplicate incidents, and when there is no review document, AI plugin or storage plugin; failures return a message string rather than raising.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/ai/service.py",
+          "lines": "369-401",
+          "quote": "Incident summary not generated for restricted incident."
+        },
+        {
+          "path": "src/dispatch/ai/service.py",
+          "lines": "444-446",
+          "quote": "Incident summary not generated. An error occurred."
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Only one plugin instance of a type can be enabled per project unless the plugin allows multiple: enabling one disables the current one, and flows fetch exactly one with one_or_none().",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/plugin/service.py",
+          "lines": "138-147",
+          "quote": "enabled_plugin_instances[0].enabled = False"
+        },
+        {
+          "path": "src/dispatch/plugin/service.py",
+          "lines": "60-62",
+          "quote": ".one_or_none()"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Plugin event routes (/{organization}/events/...) carry no Dispatch authentication; each plugin must authenticate its own requests, as Slack does with signing secrets.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/common/utils/cli.py",
+          "lines": "11-16",
+          "quote": "Plugin endpoints should determine authentication"
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+          "lines": "40-49",
+          "quote": "def is_current_configuration("
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "With the header auth provider, the reverse proxy must strip the header from client requests or authentication can be bypassed.",
+      "source": "doc",
+      "evidence": [
+        {
+          "path": "docs/docs/administration/settings/server.mdx",
+          "lines": "140-142",
+          "quote": "Failure to do so will result in authentication bypass."
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Basic auth allows open self-registration by default, and any user the auth provider vouches for is created on first request with the Member role.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/config.py",
+          "lines": "96-99",
+          "quote": "default=\"true\""
+        },
+        {
+          "path": "src/dispatch/auth/service.py",
+          "lines": "271-275",
+          "quote": "user = get_or_create("
+        },
+        {
+          "path": "src/dispatch/auth/models.py",
+          "lines": "130",
+          "quote": "role = Column(String, nullable=False, default=UserRoles.member)"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "A request for an organization slug with no schema returns HTTP 500 'Unknown database schema name', not 404.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/main.py",
+          "lines": "129-135",
+          "quote": "Unknown database schema name"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "If Jira ticket creation fails, the plugin logs it and creates an internal fallback ticket of type jira-error-ticket; re-running resource creation retries the Jira ticket.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/plugins/dispatch_jira/plugin.py",
+          "lines": "351-360",
+          "quote": "Creating incident ticket with core plugin instead."
+        },
+        {
+          "path": "src/dispatch/incident/flows.py",
+          "lines": "187-188",
+          "quote": "incident.ticket.resource_type == \"jira-error-ticket\""
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Case status transitions not listed in the match statement (for example Stable to Escalated) run no flows; transitions into Triage from other states only log a warning.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/case/flows.py",
+          "lines": "766-769",
+          "quote": "Unexpected previous state for Case transition to Triage state."
+        },
+        {
+          "path": "src/dispatch/case/flows.py",
+          "lines": "879-880",
+          "quote": "case (_, _):"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Scheduler periods are hard-coded and cannot be adjusted.",
+      "source": "doc",
+      "evidence": [
+        {
+          "path": "docs/docs/administration/cli.mdx",
+          "lines": "122",
+          "quote": "Today the scheduler periods are hardcoded and cannot be adjusted."
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "The Slack Bolt app is one module-level object; for every incoming request its token, signing secret and configuration are overwritten with the matching plugin instance's values.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/plugins/dispatch_slack/bolt.py",
+          "lines": "33",
+          "quote": "app = App(token=\"xoxb-valid\""
+        },
+        {
+          "path": "src/dispatch/plugins/dispatch_slack/endpoints.py",
+          "lines": "63-69",
+          "quote": "app._token = p.configuration.api_bot_token.get_secret_value()"
+        }
+      ],
+      "by": null
+    },
+    {
+      "text": "Model context limits are a small hard-coded table (gpt-4o and two Claude 3.x names); any other model is assumed to have 128,000 tokens, minus a 5% buffer.",
+      "source": "code",
+      "evidence": [
+        {
+          "path": "src/dispatch/ai/service.py",
+          "lines": "64-78",
+          "quote": "default_max_tokens = 128000"
+        }
+      ],
+      "by": null
+    }
+  ],
+  "drift": [
+    {
+      "topic": "How often incident cost is calculated",
+      "docs_say": {
+        "text": "Incident response cost is calculated for all incidents every 5 minutes.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/settings/incident/incident-cost-type.mdx",
+            "lines": "3",
+            "quote": "calculates the incident response cost for all incidents every 5 minutes"
+          },
+          {
+            "path": "docs/docs/administration/settings/server.mdx",
+            "lines": "190",
+            "quote": "every 5 minutes"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "The job runs every hour (and the case cost job too).",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/incident_cost/scheduled.py",
+            "lines": "22",
+            "quote": "@scheduler.add(every(1).hour, name=\"calculate-incidents-response-cost\")"
+          },
+          {
+            "path": "src/dispatch/case_cost/scheduled.py",
+            "lines": "22",
+            "quote": "every(1).hour"
+          }
+        ],
+        "by": null
+      },
+      "impact": "Cost figures on open incidents can be up to an hour old, not five minutes."
+    },
+    {
+      "topic": "Default authentication provider",
+      "docs_say": {
+        "text": "The server settings page says Dispatch ships by default with a PKCE authentication provider.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/settings/server.mdx",
+            "lines": "62",
+            "quote": "by default, Dispatch ships with a PKCE authentication provider"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "The default slug is dispatch-auth-provider-basic (username/password with open registration).",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "102-104",
+            "quote": "default=\"dispatch-auth-provider-basic\""
+          }
+        ],
+        "by": null
+      },
+      "impact": "An operator who trusts the doc may expose a basic-auth instance with open self-registration."
+    },
+    {
+      "topic": "`dispatch signals consume` concurrency",
+      "docs_say": {
+        "text": "The command's docstring says it sets up consumer threads for all active signal-consumer plugins and restarts them if they die.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "884-886",
+            "quote": "This function sets up consumer threads for all active signal-consumer plugins"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "The body calls each plugin's consume() in turn in the main thread, with no threads and no restart.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "923-930",
+            "quote": "plugin.instance.consume(db_session=session, project=project)"
+          }
+        ],
+        "by": null
+      },
+      "impact": "With more than one project or consumer, only the first one consumes signals (the SQS consume() never returns)."
+    },
+    {
+      "topic": "Database CLI commands",
+      "docs_say": {
+        "text": "The CLI docs list `dispatch database populate` and `sync-triggers`.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/cli.mdx",
+            "lines": "172",
+            "quote": "Populates database with default values."
+          },
+          {
+            "path": "docs/docs/administration/cli.mdx",
+            "lines": "174",
+            "quote": "sync-triggers"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "Derived from the code: the database group defines init, restore, dump, drop, upgrade, merge, heads, history, downgrade, stamp and revision, but no populate or sync-triggers.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "263-264",
+            "quote": "@dispatch_cli.group(\"database\")"
+          },
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "607",
+            "quote": "@dispatch_database.command(\"revision\")"
+          }
+        ],
+        "by": null
+      },
+      "impact": "Following the docs fails with 'No such command'."
+    },
+    {
+      "topic": "Database restore file location",
+      "docs_say": {
+        "text": "The .dump file must be in the current directory and named dispatch-backup.dump.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/cli.mdx",
+            "lines": "212",
+            "quote": "must be named `dispatch-backup.dump`"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "restore takes --dump-file, with dispatch-backup.dump only as the default.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/cli.py",
+            "lines": "326-331",
+            "quote": "\"--dump-file\","
+          }
+        ],
+        "by": null
+      },
+      "impact": "Minor: any path can be restored."
+    },
+    {
+      "topic": "MJML_PATH default",
+      "docs_say": {
+        "text": "Default is /node_modules/.bin.",
+        "source": "doc",
+        "evidence": [
+          {
+            "path": "docs/docs/administration/settings/server.mdx",
+            "lines": "50",
+            "quote": "#### `MJML_PATH` \\[default: /node_modules/.bin]"
+          }
+        ],
+        "by": null
+      },
+      "code_says": {
+        "text": "Default is the package's static/dispatch/node_modules/.bin.",
+        "source": "code",
+        "evidence": [
+          {
+            "path": "src/dispatch/config.py",
+            "lines": "106-109",
+            "quote": "static/dispatch/node_modules/.bin"
+          }
+        ],
+        "by": null
+      },
+      "impact": "Email rendering fails if MJML is installed where the doc says but MJML_PATH is left unset."
+    }
+  ],
+  "reusable_pieces": [
+    {
+      "name": "Create incident API",
+      "unit": "endpoint",
+      "reuse_type": "call_endpoint",
+      "usage": "POST /api/v1/{organization}/incidents with an IncidentCreate body and a bearer token",
+      "location": {
+        "path": "src/dispatch/incident/views.py",
+        "lines": "117-118",
+        "quote": "@router.post(\"\", response_model=IncidentRead, summary=\"Creates a new incident.\")"
+      }
+    },
+    {
+      "name": "Ingest signal instance API",
+      "unit": "endpoint",
+      "reuse_type": "call_endpoint",
+      "usage": "POST /api/v1/{organization}/signals/instances with raw signal JSON (externalId or variant selects the definition)",
+      "location": {
+        "path": "src/dispatch/signal/views.py",
+        "lines": "70-72",
+        "quote": "def create_signal_instance("
+      }
+    },
+    {
+      "name": "Create case API",
+      "unit": "endpoint",
+      "reuse_type": "call_endpoint",
+      "usage": "POST /api/v1/{organization}/cases",
+      "location": {
+        "path": "src/dispatch/case/views.py",
+        "lines": "162-163",
+        "quote": "def create_case("
+      }
+    },
+    {
+      "name": "Plugin base classes",
+      "unit": "module",
+      "reuse_type": "import",
+      "usage": "subclass dispatch.plugins.bases.TicketPlugin (or another type) and register under the dispatch.plugins entry point",
+      "location": {
+        "path": "src/dispatch/plugins/bases/artificial_intelligence.py",
+        "lines": "12-13",
+        "quote": "class ArtificialIntelligencePlugin(Plugin):"
+      }
+    },
+    {
+      "name": "Prompt token truncation",
+      "unit": "module",
+      "reuse_type": "copy",
+      "usage": "prepare_prompt_for_model(prompt, model_name)",
+      "location": {
+        "path": "src/dispatch/ai/service.py",
+        "lines": "133-141",
+        "quote": "def prepare_prompt_for_model(prompt: str, model_name: str) -> str:"
+      }
+    },
+    {
+      "name": "Scheduler with thread pool",
+      "unit": "module",
+      "reuse_type": "copy",
+      "usage": "@scheduler.add(every(1).hour, name=\"job\")",
+      "location": {
+        "path": "src/dispatch/scheduler.py",
+        "lines": "22-62",
+        "quote": "class Scheduler:"
+      }
+    }
+  ],
+  "open_questions": [
+    "Who owns or maintains this code now that the upstream repository is archived (any active fork)?",
+    "Which services or teams call the Dispatch API or send signals to it, beyond Slack users and the SQS consumer?",
+    "Why one PostgreSQL schema per organization rather than a tenant column or separate databases?",
+    "Why in-process FastAPI BackgroundTasks and the `schedule` library rather than a durable job queue? How are interrupted incident flows detected and recovered in production?",
+    "Is the bundled OpenAI plugin expected to work with ai/service.py, or did Netflix use an internal AI plugin (dispatch-internal-plugins)? Which model was used?",
+    "Is `dispatch signals consume` meant to run once per project (one process each), given that the SQS consumer never returns?",
+    "Is `dispatch signals process` (no sleep, organizations loaded once) the intended production loop, or main_processing_loop in signal/flows.py?",
+    "Which deployment layout was used in production (web, scheduler, signal consume/process, Slack socket mode processes; how many replicas)?"
+  ]
+}
