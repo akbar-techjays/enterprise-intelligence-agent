@@ -74,8 +74,9 @@ Task: compare a new requirement against candidate implementations from other pro
 - recommendation per candidate: reuse_as_is | extend | reuse_pattern | build_new | investigate.
   Use reuse_as_is or extend only when implementation evidence exists for the core capabilities.
 - Every similarity, gap and risk carries source_ids. Points without a valid id are discarded.
-- Refer to a project by its name (the candidate's `name`, e.g. "Customer Notification Platform"), never as
-  "Project A/B/C" or an id such as project-a, even when a source uses those."""
+- In your text, refer to a project by its name (the candidate's `name`, e.g. "Customer Notification Platform"),
+  never as "Project A/B/C", even when a source uses those. The `project` field of each assessment must be the
+  candidate's `project` id exactly as given (e.g. project-a)."""
 
 # Added to the comparison prompt when the source project's owner asked for more analysis.
 REVIEW_NOTE = """

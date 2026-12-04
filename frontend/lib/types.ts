@@ -95,7 +95,7 @@ export type AgentResponse = {
   review?: ReviewInfo | null;
 };
 
-export type ReviewStatus = "pending" | "approved" | "rejected" | "deciding" | "not_required";
+export type ReviewStatus = "not_requested" | "pending" | "approved" | "rejected" | "deciding" | "not_required";
 export type ReviewDecisionKind = "approved" | "rejected" | "needs_more_analysis";
 
 export type ReviewInfo = {
@@ -106,6 +106,8 @@ export type ReviewInfo = {
   requester: string;
   requested_project: string | null;
   can_review: boolean;
+  can_request: boolean;
+  requestable: { id: string; name: string; leads: string[] }[];
   history: { decision: ReviewDecisionKind; reason: string | null; reviewer: string; at: string }[];
   created_at: string;
 };

@@ -31,3 +31,7 @@ class AgentResponse(BaseModel):
 class ReviewDecision(BaseModel):
     decision: str = Field(description="approved | rejected | needs_more_analysis")
     reason: str | None = Field(default=None, max_length=2000)
+
+
+class ReviewRequest(BaseModel):
+    project: str = Field(description="Which of the requester's projects: its lead decides")

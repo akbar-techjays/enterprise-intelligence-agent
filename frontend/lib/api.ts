@@ -91,6 +91,8 @@ export const api = {
   systems: (user: string) => call<SystemSummary[]>("/api/v1/systems", user),
   system: (user: string, project: string) => call<SystemDetail>(`/api/v1/systems/${project}`, user),
   review: (user: string, runId: string) => call<AgentResponse>(`/api/v1/reviews/${runId}`, user),
+  requestReview: (user: string, runId: string, project: string) =>
+    call<AgentResponse>(`/api/v1/reviews/${runId}/request`, user, { method: "POST", body: JSON.stringify({ project }) }),
   decide: (user: string, runId: string, decision: ReviewDecisionKind, reason: string) =>
     call<AgentResponse>(`/api/v1/reviews/${runId}/decision`, user, {
       method: "POST",

@@ -1,7 +1,9 @@
 "use client";
 
-import { CheckCircle2, ChevronRight, Clock, Copy as CopyIcon, XCircle, FileCode2, Globe, Package, Server, ShieldAlert, type LucideIcon } from "lucide-react";
+import { CheckCircle2, ChevronRight, Clock, Copy as CopyIcon, Send, XCircle, FileCode2, Globe, Package, Server, ShieldAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import type { Candidate, Citation, Confidence, FeatureRecord, Point, Recommendation, ReviewInfo } from "@/lib/types";
 import { CiteChip, fileName } from "./Sources";
 import { Badge, StatusBadge, STATUS_LABEL, type Tone } from "./ui";
@@ -83,7 +85,7 @@ function Verdict({ rec, top, name }: { rec: Recommendation; top: Candidate | und
           band === "high" ? "text-emerald-700 dark:text-emerald-400" : band === "related" ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"
         }`}
       >
-        {band === "high" ? "Confident match" : band === "related" ? "No confident match" : "Verdict"}
+        {band === "high" ? "Confident match" : band === "related" ? "Possible match: check it" : "Verdict"}
       </div>
       {band === "none" || !top ? (
         <>
@@ -101,7 +103,11 @@ function Verdict({ rec, top, name }: { rec: Recommendation; top: Candidate | und
           </div>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
             {top.feature ? `${top.feature} — ` : ""}
-            {band === "high" ? `${reco?.blurb ?? "backed by implemented code"}` : "some code overlaps, but not enough to recommend reuse with confidence; check it with the owning team"}
+            {band === "high"
+              ? `${reco?.blurb ?? "backed by implemented code"}`
+              : top.confidence?.reasons?.[0]
+                ? `the code covers the need, but ${top.confidence.reasons[0].charAt(0).toLowerCase()}${top.confidence.reasons[0].slice(1).replace(/\.$/, "")}`
+                : "some code overlaps, but not enough to recommend reuse with confidence"}
             . Covers {covered} of {total} requested capabilities
             {top.gaps.length ? `, with ${top.gaps.length} gap${top.gaps.length === 1 ? "" : "s"} to close` : ""}.
           </p>
@@ -244,7 +250,8 @@ function CandidateCard({
         <ChevronRight className="h-4 w-4 text-zinc-400 transition group-open:rotate-90" />
         <div className="min-w-0 flex-1">
           <div className="text-xs text-zinc-500">
-            #{rank} · match {Math.round(c.score * 100)}%
+            #{rank} · covers {Object.values(c.capability_evidence ?? {}).filter((e) => e.status !== "not_found").length} of{" "}
+            {Object.keys(c.capability_evidence ?? {}).length} requested capabilities
           </div>
           <div className="font-semibold">{projectName(c.project)}</div>
           {c.feature && <div className="truncate text-xs text-zinc-500">{c.feature}</div>}
@@ -304,8 +311,77 @@ function CandidateCard({
   );
 }
 
-function ReviewBanner({ status, review }: { status: string; review?: ReviewInfo | null }) {
-  const { projectName } = useUser();
+function RequestApproval({ review, onDone }: { review: ReviewInfo; onDone: (r: ReviewInfo) => void }) {
+  const { user } = useUser();
+  const options = review.requestable;
+  const [project, setProject] = useState(options.find((o) => o.id === review.requested_project)?.id ?? options[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const chosen = options.find((o) => o.id === project);
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.requestReview(user, review.run_id, project);
+      if (res.review) onDone(res.review);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="flex items-start gap-2">
+        <Send className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
+        <span>
+          <strong>Draft suggestion.</strong> Want your team to build on it? Ask your lead to approve it first. Nothing is sent until
+          you do.
+        </span>
+      </div>
+      {options.length === 0 ? (
+        <p className="pl-6 text-xs text-zinc-500">None of your projects has a lead set up, so there is no one to send it to.</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 pl-6">
+          {options.length > 1 && (
+            <select
+              id={`request-project-${review.run_id}`}
+              value={project}
+              onChange={(e) => setProject(e.target.value)}
+              className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+              aria-label="Your project"
+            >
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  For {o.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            onClick={send}
+            disabled={busy || !project}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            {busy ? "Sending…" : `Request approval from ${chosen?.leads.join(", ") ?? "your lead"}`}
+          </button>
+        </div>
+      )}
+      {error && <p className="pl-6 text-xs text-rose-700 dark:text-rose-400">{error}</p>}
+    </div>
+  );
+}
+
+function ReviewBanner({ status: initialStatus, review: initial }: { status: string; review?: ReviewInfo | null }) {
+  const { projectName, user } = useUser();
+  const [review, setReview] = useState(initial);
+  const status = review?.status ?? initialStatus;
+  // Answers are kept in the browser, so refresh the review's status when an old answer is opened again.
+  useEffect(() => {
+    if (!initial?.run_id) return;
+    api.review(user, initial.run_id).then((r) => r.review && setReview(r.review)).catch(() => {});
+  }, [initial?.run_id, user]);
+  if (review && status === "not_requested") return review.can_request ? <RequestApproval review={review} onDone={setReview} /> : null;
   const owner = review ? `${review.owners.map((o) => o.name).join(", ") || "your lead"} (lead of ${projectName(review.project)})` : "your team's lead";
   const last = review?.history.at(-1);
   const link = review && (
@@ -371,7 +447,7 @@ export function RecommendationView({
       ) : (
         <p className="text-sm text-zinc-500">No matching work found in projects you can access.</p>
       )}
-      <ReviewBanner status={review?.status ?? reviewStatus} review={review} />
+      <ReviewBanner key={review?.run_id ?? "none"} status={review?.status ?? reviewStatus} review={review} />
       {rec.candidates.length > 0 && <Matrix candidates={rec.candidates} />}
       {rec.requirement_summary && (
         <details className="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900">

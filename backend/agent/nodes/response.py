@@ -67,7 +67,9 @@ def review_line(state: EnterpriseAgentState) -> str:
     if status == "not_required":
         return "Status: no reuse suggested, so no review is needed."
     again = f" (round {review['round']}, after the reviewer asked for more analysis)" if review.get("round", 1) > 1 else ""
-    return f"Status: draft, waiting for review by {owner}{again}. Nothing here is approved for reuse yet."
+    if again:
+        return f"Status: draft{again}, waiting for your lead's decision. Nothing here is approved for reuse yet."
+    return "Status: draft. Before your team builds on this, request approval from your lead."
 
 
 def _render_recommendation(rec: dict, index: dict, status_line: str) -> tuple[str, list[dict]]:

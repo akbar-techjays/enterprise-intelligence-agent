@@ -6,7 +6,8 @@ agent_threads holds the LangGraph thread id, agent_runs the requester, the store
 is under review. Owners are the users with access 'admin' on that project (project_members).
 
 Rules enforced here, before the graph is resumed:
-  - only a lead of the requesting project may decide; the requester may view but not decide
+  - nobody is asked until the requester requests approval and picks which of their projects' lead decides
+  - only a lead of that project may decide; the requester may view but not decide
   - a run can be decided once per round: the row is claimed (awaiting_review -> running) atomically
   - rejecting or asking for more analysis needs a reason
 Every decision is written to approvals and audit_log (ids only, never document content).
@@ -63,11 +64,11 @@ def record_run(conn: Connection, access: AccessScope, thread_id: str, query: str
     run_id = str(conn.execute(
         text("""INSERT INTO agent_runs (thread_id, user_id, query, intent, status, result, requested_project,
                                         review_project, review_status)
-                VALUES (:t, :u, :q, :i, 'awaiting_review', CAST(:r AS jsonb), :rp, :vp, 'pending') RETURNING id"""),
+                VALUES (:t, :u, :q, :i, 'awaiting_review', CAST(:r AS jsonb), :rp, :vp, 'not_requested') RETURNING id"""),
         {"t": tid, "u": access["user_id"], "q": query, "i": out.get("intent"), "r": json.dumps(result, default=str),
-         "rp": out.get("requested_project"), "vp": review.get("project")},
+         "rp": out.get("requested_project"), "vp": out.get("requested_project")},
     ).scalar())
-    _audit(conn, access, "review_requested", run_id, {"review_project": review.get("project")})
+    _audit(conn, access, "reuse_suggested", run_id, {"source_project": review.get("source_project")})
     return run_id
 
 
@@ -92,13 +93,29 @@ def _history(conn: Connection, run_id: str) -> list[dict]:
              "at": r["created_at"].isoformat()} for r in rows]
 
 
+def requestable(conn: Connection, access: AccessScope) -> list[dict]:
+    """The requester's projects that have a lead: where they can send a reuse suggestion for approval."""
+    out = []
+    for slug in access["project_ids"]:
+        leads = owners(conn, access["organization_id"], slug)
+        if leads and not any(lead["id"] == access["user_id"] for lead in leads):
+            name = conn.execute(text("SELECT name FROM projects WHERE organization_id = :o AND slug = :s"),
+                                {"o": access["organization_id"], "s": slug}).scalar()
+            out.append({"id": slug, "name": name or slug, "leads": [lead["name"] for lead in leads]})
+    return out
+
+
 def review_info(conn: Connection, access: AccessScope, row: dict) -> dict:
     status = row["review_status"] if row["status"] != "running" else "deciding"
+    mine = str(row["user_id"]) == access["user_id"]
     return {
+        "can_request": mine and status == "not_requested",
+        "requestable": requestable(conn, access) if mine and status == "not_requested" else [],
         "run_id": str(row["id"]),
         "status": status,
         "project": row["review_project"],
-        "owners": [{"name": o["name"], "email": o["email"]} for o in owners(conn, access["organization_id"], row["review_project"])],
+        "owners": [{"name": o["name"], "email": o["email"]}
+                   for o in owners(conn, access["organization_id"], row["review_project"])] if row["review_project"] else [],
         "requester": row["requester"],
         "requested_project": row["requested_project"],
         "can_review": status == "pending" and is_owner(conn, access, row["review_project"]),
@@ -110,7 +127,8 @@ def review_info(conn: Connection, access: AccessScope, row: dict) -> dict:
 def get_run(conn: Connection, access: AccessScope, run_id: str) -> dict:
     """The stored result plus review info. Visible to the requester and to the review project's owners."""
     row = _run_row(conn, run_id, access["organization_id"])
-    if row is None or not (str(row["user_id"]) == access["user_id"] or is_owner(conn, access, row["review_project"])):
+    lead_can_see = row is not None and row["review_status"] != "not_requested" and is_owner(conn, access, row["review_project"])
+    if row is None or not (str(row["user_id"]) == access["user_id"] or lead_can_see):
         raise ReviewError(404, "Review not found")
     result = row["result"]
     if str(row["user_id"]) != access["user_id"]:
@@ -137,7 +155,7 @@ def list_runs(conn: Connection, access: AccessScope) -> dict:
                        r.created_at, r.result->'recommendation'->'verdict'->>'label' AS verdict,
                        u.display_name AS requester
                 FROM agent_runs r JOIN users u ON u.id = r.user_id
-                WHERE u.organization_id = :o AND r.review_project IS NOT NULL
+                WHERE u.organization_id = :o AND r.review_status <> 'not_requested'
                   AND (r.user_id = :u OR r.review_project = ANY(:owned))
                 ORDER BY r.created_at DESC LIMIT 100"""),
         {"o": access["organization_id"], "u": access["user_id"], "owned": list(owned)},
@@ -157,6 +175,20 @@ def list_runs(conn: Connection, access: AccessScope) -> dict:
     return {"owned_projects": list(owned), "items": items}
 
 
+def request_review(conn: Connection, access: AccessScope, run_id: str, project: str) -> None:
+    """The requester sends the suggestion to the lead of one of their projects. Until then nobody is asked."""
+    row = _run_row(conn, run_id, access["organization_id"])
+    if row is None or str(row["user_id"]) != access["user_id"]:
+        raise ReviewError(404, "Review not found")
+    if row["review_status"] != "not_requested":
+        raise ReviewError(409, "Approval was already requested")
+    if project not in {p["id"] for p in requestable(conn, access)}:
+        raise ReviewError(422, "Pick one of your projects that has a lead")
+    conn.execute(text("UPDATE agent_runs SET review_project = :p, review_status = 'pending' WHERE id = CAST(:id AS uuid)"),
+                 {"p": project, "id": run_id})
+    _audit(conn, access, "review_requested", run_id, {"review_project": project})
+
+
 def claim(conn: Connection, access: AccessScope, run_id: str, decision: str, reason: str | None) -> dict:
     """Check the reviewer and the decision, then claim the run so no one else decides this round."""
     if decision not in DECISIONS:
@@ -166,6 +198,8 @@ def claim(conn: Connection, access: AccessScope, run_id: str, decision: str, rea
     row = _run_row(conn, run_id, access["organization_id"])
     if row is None:
         raise ReviewError(404, "Review not found")
+    if row["review_status"] == "not_requested":
+        raise ReviewError(404 if str(row["user_id"]) != access["user_id"] else 409, "Approval has not been requested yet")
     if not is_owner(conn, access, row["review_project"]):
         if str(row["user_id"]) == access["user_id"]:
             raise ReviewError(403, f"Only an owner of {row['review_project']} can decide this review")

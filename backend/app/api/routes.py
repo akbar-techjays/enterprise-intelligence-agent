@@ -17,7 +17,7 @@ from agent.tools.pg_retriever import PgRetriever
 from app.core.auth import DEV_USERS, current_access
 from app.core.checkpoint import make_checkpointer
 from app.core.db import get_engine, index_ready
-from app.schemas.api import AgentResponse, AssistantQuery, FeatureDiscoveryRequest, ReviewDecision
+from app.schemas.api import AgentResponse, AssistantQuery, FeatureDiscoveryRequest, ReviewDecision, ReviewRequest
 from app.services import reviews
 
 log = logging.getLogger(__name__)
@@ -263,6 +263,14 @@ def list_reviews(access: AccessScope = Depends(current_access)):
 def get_review(run_id: str, access: AccessScope = Depends(current_access)):
     with get_engine().connect() as conn:
         return _review_call(lambda: reviews.get_run(conn, access, run_id))
+
+
+@router.post("/reviews/{run_id}/request")
+def request_review(run_id: str, body: ReviewRequest, access: AccessScope = Depends(current_access)):
+    """The requester asks their lead to approve a reuse suggestion (nothing is sent before this)."""
+    with get_engine().begin() as conn:
+        _review_call(lambda: reviews.request_review(conn, access, run_id, body.project))
+        return reviews.get_run(conn, access, run_id)
 
 
 @router.post("/reviews/{run_id}/decision")

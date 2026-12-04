@@ -144,7 +144,15 @@ class ComparisonResult(BaseModel):
     assessments: list[CandidateAssessment]
 
 
-def _deterministic_comparison(candidates: list[dict]) -> list[dict]:
+FALLBACK_RATIONALE = {
+    "no_llm": "Rule-based match on the feature catalog (no AI model configured).",
+    "skipped": "The AI comparison did not cover this project, so this is a rule-based match.",
+    "failed": "The AI comparison did not finish (the model gateway returned nothing usable), so this is a "
+              "rule-based match. Ask again for a full comparison.",
+}
+
+
+def _deterministic_comparison(candidates: list[dict], why: str = "no_llm") -> list[dict]:
     return [
         {
             "project": c["project"],
@@ -155,7 +163,7 @@ def _deterministic_comparison(candidates: list[dict]) -> list[dict]:
             "risks": [],
             "compatibility_questions": ["Stack, auth and data-model compatibility not yet verified"],
             "recommendation": "investigate",
-            "rationale": "Rule-based match on the feature catalog (no LLM configured).",
+            "rationale": FALLBACK_RATIONALE[why],
             "next_steps": ["Engineering review of the cited modules before any reuse decision"],
         }
         for c in candidates
@@ -231,11 +239,15 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
             raise LLMRefusal("compare returned no assessments twice")
     except Exception as exc:  # model/gateway failure must not lose the deterministic answer
         log.warning("compare_implementations LLM failed: %s", exc)
-        return {"comparison_results": _deterministic_comparison(candidates),
+        return {"comparison_results": _deterministic_comparison(candidates, "failed"),
                 "errors": [f"compare_implementations: {type(exc).__name__}: {exc}"[:300]],
                 "trace": [{"node": "compare_implementations", "source": "rules_fallback"}]}
 
     by_project = {c["project"]: c for c in top}
+    # The model sees each candidate's id and name; accept either back (it sometimes answers with the name).
+    by_name = {display_name(c["project"]).lower(): c["project"] for c in top}
+    for a in result.assessments:
+        a.project = by_name.get(a.project.strip().lower(), a.project.strip())
     results, dropped = [], 0
     for a in result.assessments:
         if a.project not in by_project:
@@ -266,7 +278,8 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
                 "next_steps": a.next_steps,
             }
         )
-    results += _deterministic_comparison([c for c in candidates if c["project"] not in {r["project"] for r in results}])
+    results += _deterministic_comparison([c for c in candidates if c["project"] not in {r["project"] for r in results}],
+                                         "skipped")
     return {
         "comparison_results": results,
         "requirement_summary": result.requirement_summary,

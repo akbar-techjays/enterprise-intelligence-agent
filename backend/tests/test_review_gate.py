@@ -34,7 +34,7 @@ def test_draft_is_shown_and_run_pauses_for_the_source_owner(gated):
     assert out["review_status"] == "pending"
     assert out["review"]["project"] == "project-b"  # the requesting team's lead decides
     assert out["review"]["source_project"] == "project-a"
-    assert "draft, waiting for review by the lead of E-commerce Platform" in out["final_response"]
+    assert "request approval from your lead" in out["final_response"]
     assert out["recommendation"]["candidates"]  # the requester already has the full recommendation
     assert gated.get_state(cfg).next == ("await_review",)
 
