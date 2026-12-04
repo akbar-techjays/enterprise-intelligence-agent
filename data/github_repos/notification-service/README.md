@@ -28,3 +28,15 @@ pip install -e ".[dev]"
 uvicorn notifications.api:app --reload
 pytest
 ```
+
+The API process also runs the queue worker (`worker.py`), which sends queued
+jobs and records `sent` / `failed`. Set `NOTIFY_RUN_WORKER=0` to turn it off.
+
+### Run locally (no Redis, no providers)
+```bash
+REDIS_URL=memory:// NOTIFY_PROVIDER=console NOTIFY_SEED_TEMPLATES=1 \
+API_KEYS_JSON='{"portal":"dev-secret"}' \
+uvicorn notifications.api:app --port 8100
+python scripts/send_demo.py   # queued -> sent -> delivered
+```
+API docs: http://127.0.0.1:8100/docs

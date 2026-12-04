@@ -3,12 +3,25 @@
  * Access tokens are RS256, validated against the AuthHarbor JWKS endpoint.
  * See project_b ADR-001.
  */
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 
 export const AUTHHARBOR_ISSUER = "https://login.authharbor.example/";
 export const STOREFRONT_AUDIENCE = "storefront-api";
 
-const jwks = createRemoteJWKSet(new URL(".well-known/jwks.json", AUTHHARBOR_ISSUER));
+const authHarborJwks = createRemoteJWKSet(new URL(".well-known/jwks.json", AUTHHARBOR_ISSUER));
+
+/** Where tokens come from. Defaults to AuthHarbor; tests and local dev pass their own. */
+export interface TokenVerifierConfig {
+  keySet: JWTVerifyGetKey;
+  issuer: string;
+  audience: string;
+}
+
+export const AUTHHARBOR: TokenVerifierConfig = {
+  keySet: authHarborJwks,
+  issuer: AUTHHARBOR_ISSUER,
+  audience: STOREFRONT_AUDIENCE,
+};
 
 export interface Principal {
   subject: string;
@@ -31,15 +44,18 @@ export function principalFromClaims(claims: JWTPayload): Principal {
   return { subject: claims.sub, tenantId, scopes: scope.split(" ").filter(Boolean) };
 }
 
-export async function verifyAccessToken(authorization: string | undefined): Promise<Principal> {
+export async function verifyAccessToken(
+  authorization: string | undefined,
+  config: TokenVerifierConfig = AUTHHARBOR,
+): Promise<Principal> {
   if (!authorization?.startsWith("Bearer ")) {
     throw new AuthError("missing bearer token");
   }
   const token = authorization.slice("Bearer ".length);
   try {
-    const { payload } = await jwtVerify(token, jwks, {
-      issuer: AUTHHARBOR_ISSUER,
-      audience: STOREFRONT_AUDIENCE,
+    const { payload } = await jwtVerify(token, config.keySet, {
+      issuer: config.issuer,
+      audience: config.audience,
       algorithms: ["RS256"],
     });
     return principalFromClaims(payload);

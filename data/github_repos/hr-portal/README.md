@@ -11,6 +11,8 @@ Internal portal for employee onboarding and approval workflows.
 
 ## Run
 ```bash
-pip install flask
-flask --app src.app run
+pip install -r requirements-dev.txt
+python -m aiosmtpd -n -l 127.0.0.1:1025          # local mail catcher (prints emails)
+SMTP_HOST=127.0.0.1 SMTP_PORT=1025 flask --app src.app run --port 5100
 ```
+Open http://127.0.0.1:5100. Data is in memory and resets on restart.

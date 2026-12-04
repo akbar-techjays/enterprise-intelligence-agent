@@ -1,6 +1,7 @@
 """Delivery tracking: status transitions per message."""
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -23,6 +24,14 @@ ALLOWED = {
 }
 
 
+class IllegalTransition(ValueError):
+    """The requested status change is not allowed from the current status."""
+
+
+class UnknownMessage(LookupError):
+    """No message with this id has been recorded."""
+
+
 @dataclass
 class Event:
     status: Status
@@ -34,14 +43,17 @@ class Event:
 class DeliveryTracker:
     """In-memory tracker; production persists to PostgreSQL `notification_events`."""
     _events: dict[str, list[Event]] = field(default_factory=dict)
+    # The API and the queue worker update the tracker from different threads.
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def record(self, message_id: str, status: Status, detail: str = "") -> None:
-        history = self._events.setdefault(message_id, [])
-        if history:
-            current = history[-1].status
-            if status not in ALLOWED[current]:
-                raise ValueError(f"illegal transition {current} -> {status}")
-        history.append(Event(status, datetime.now(timezone.utc), detail))
+        with self._lock:
+            history = self._events.setdefault(message_id, [])
+            if history:
+                current = history[-1].status
+                if status not in ALLOWED[current]:
+                    raise IllegalTransition(f"illegal transition {current.value} -> {status.value}")
+            history.append(Event(status, datetime.now(timezone.utc), detail))
 
     def status(self, message_id: str) -> Status | None:
         history = self._events.get(message_id)
@@ -50,9 +62,25 @@ class DeliveryTracker:
     def history(self, message_id: str) -> list[Event]:
         return list(self._events.get(message_id, []))
 
-    def apply_mailpost_webhook(self, payload: dict) -> None:
+    def apply_mailpost_webhook(self, payload: dict) -> Status | None:
+        """Apply a MailPost delivery event. Returns the new status, or None if ignored.
+
+        Raises UnknownMessage for an id this service never queued (instead of
+        silently creating a record), IllegalTransition for an event that does
+        not fit the message's current status, and ValueError for a payload
+        without ``metadata.message_id``.
+        """
         mapping = {"delivered": Status.DELIVERED, "bounced": Status.BOUNCED,
                    "dropped": Status.FAILED}
         status = mapping.get(payload.get("event", ""))
-        if status:
-            self.record(payload["metadata"]["message_id"], status, payload.get("reason", ""))
+        if status is None:
+            return None
+        message_id = (payload.get("metadata") or {}).get("message_id")
+        if not message_id:
+            raise ValueError("webhook payload has no metadata.message_id")
+        if message_id not in self._events:
+            raise UnknownMessage(message_id)
+        if self.status(message_id) is status:
+            return status  # provider re-sent the same event; nothing to do
+        self.record(message_id, status, payload.get("reason", ""))
+        return status

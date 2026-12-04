@@ -8,7 +8,8 @@
   "scripts": {
     "build": "tsc -p .",
     "test": "vitest run",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "dev": "npm run build && STOREFRONT_DEV=1 node dist/server.js"
   },
   "dependencies": {
     "fastify": "^4.26.0",
