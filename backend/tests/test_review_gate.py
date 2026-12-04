@@ -1,4 +1,4 @@
-"""Review gate (option B): a reuse run pauses for the source project's owner, then resumes on their decision."""
+"""Review gate: a reuse run pauses for the requesting team's lead, then resumes on their decision."""
 
 import os
 
@@ -32,8 +32,9 @@ def start(graph, thread="t1", query=REQUIREMENT):
 def test_draft_is_shown_and_run_pauses_for_the_source_owner(gated):
     out, cfg = start(gated)
     assert out["review_status"] == "pending"
-    assert out["review"]["project"] == "project-a"  # whose code would be reused
-    assert "draft, waiting for review by the owner of Customer Notification Platform" in out["final_response"]
+    assert out["review"]["project"] == "project-b"  # the requesting team's lead decides
+    assert out["review"]["source_project"] == "project-a"
+    assert "draft, waiting for review by the lead of E-commerce Platform" in out["final_response"]
     assert out["recommendation"]["candidates"]  # the requester already has the full recommendation
     assert gated.get_state(cfg).next == ("await_review",)
 

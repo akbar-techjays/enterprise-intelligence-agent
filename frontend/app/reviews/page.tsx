@@ -77,7 +77,7 @@ function DecisionPanel({ project, onDecide, busy }: { project: string; onDecide:
   return (
     <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/40">
       <div>
-        <h3 className="text-[15px] font-semibold">Your decision as owner of {shortProject(project)}</h3>
+        <h3 className="text-[15px] font-semibold">Your decision as lead of {shortProject(project)}</h3>
         <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-400">
           The requester already sees this as a draft. Approving lets their team build on your code. Asking for more analysis re-runs the
           comparison with your note.
@@ -178,7 +178,7 @@ function ReviewsInner() {
     api
       .review(user, selected)
       .then(setRes)
-      .catch((e) => setError(e.status === 404 ? "You can't see this review. Switch to the requester or an owner of the project." : e.message));
+      .catch((e) => setError(e.status === 404 ? "You can't see this review. Switch to the requester or their lead." : e.message));
   }, [user, selected]);
 
   const open = (id: string) => router.push(`/reviews?run=${id}`);
@@ -212,8 +212,8 @@ function ReviewsInner() {
           </h1>
           <p className="mt-1 text-sm text-zinc-500">
             {owns.length
-              ? `You own ${owns.map(shortProject).join(", ")}. Teams that want to reuse its code wait for your decision.`
-              : "Reuse suggestions you asked for, and what the code owners decided."}
+              ? `You lead ${owns.map(shortProject).join(", ")}. When your team wants to reuse code found by the agent, it waits for your decision.`
+              : "Reuse suggestions you asked for, and what your lead decided."}
           </p>
         </div>
         {owns.length > 0 && (

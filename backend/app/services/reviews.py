@@ -1,11 +1,12 @@
-"""Reuse reviews: the owner of the source project approves, rejects or asks for more analysis.
+"""Reuse reviews: the requester's lead approves, rejects or asks for more analysis.
+review_project is the requesting project; its leads are the users with access 'admin' on it.
 
 A reuse run that ends with review_status "pending" is paused in LangGraph (await_review) and recorded here:
 agent_threads holds the LangGraph thread id, agent_runs the requester, the stored result and whose project
 is under review. Owners are the users with access 'admin' on that project (project_members).
 
 Rules enforced here, before the graph is resumed:
-  - only an owner of the review project may decide; the requester may view but not decide
+  - only a lead of the requesting project may decide; the requester may view but not decide
   - a run can be decided once per round: the row is claimed (awaiting_review -> running) atomically
   - rejecting or asking for more analysis needs a reason
 Every decision is written to approvals and audit_log (ids only, never document content).
@@ -113,21 +114,16 @@ def get_run(conn: Connection, access: AccessScope, run_id: str) -> dict:
         raise ReviewError(404, "Review not found")
     result = row["result"]
     if str(row["user_id"]) != access["user_id"]:
-        result = _owner_view(result, row["review_project"], row["requested_project"])
+        result = _lead_view(result, access)
     return {**result, "review": review_info(conn, access, row)}
 
 
-def _owner_view(result: dict, review_project: str, requested_project: str | None) -> dict:
-    """What the owner sees: the requirement and their own project's candidate only.
-
-    The run was computed with the requester's access, which can include other projects the owner cannot
-    read (e.g. Project C for a Project A owner). Those candidates, citations and the full text are left out."""
-    keep = {review_project, requested_project}
-    rec = dict(result.get("recommendation") or {})
-    if rec:
-        rec["candidates"] = [c for c in rec.get("candidates", []) if c.get("project") == review_project]
-    return {**result, "recommendation": rec or None, "answer": "",
-            "citations": [c for c in result.get("citations", []) if c.get("project") in keep]}
+def _lead_view(result: dict, access: AccessScope) -> dict:
+    """What the lead sees: the full recommendation the requester asks to act on (files, gaps, risks), shared
+    by the requester, but only the source excerpts the lead may open themselves. The run used the requester's
+    access, which can be wider than the lead's."""
+    readable = set(access["project_ids"])
+    return {**result, "citations": [c for c in result.get("citations", []) if c.get("project") in readable]}
 
 
 def list_runs(conn: Connection, access: AccessScope) -> dict:

@@ -306,7 +306,7 @@ function CandidateCard({
 
 function ReviewBanner({ status, review }: { status: string; review?: ReviewInfo | null }) {
   const { projectName } = useUser();
-  const owner = review ? `${review.owners.map((o) => o.name).join(", ") || "the owner"} (owner of ${projectName(review.project)})` : "the source project's owner";
+  const owner = review ? `${review.owners.map((o) => o.name).join(", ") || "your lead"} (lead of ${projectName(review.project)})` : "your team's lead";
   const last = review?.history.at(-1);
   const link = review && (
     <Link href={`/reviews?run=${review.run_id}`} className="ml-1 font-medium underline underline-offset-2">
@@ -342,7 +342,7 @@ function ReviewBanner({ status, review }: { status: string; review?: ReviewInfo 
         <strong>Draft, waiting for review by {owner}.</strong>{" "}
         {asked
           ? `Updated after ${last!.reviewer} asked: “${last!.reason}”.`
-          : "You can read it now. The reuse decision waits for the owner of the code."}
+          : "You can read it now. Your lead decides whether the team builds on it."}
         {link}
       </span>
     </div>

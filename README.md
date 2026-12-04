@@ -17,7 +17,7 @@ synthetic Northwind Labs: company policies, 3 projects, 3 repositories).
 - "What is the rule?" from policies.
 - "How does this system work, and why was it built this way?" from docs, code and system cards.
 - "Have we already built this, and can we reuse it?" Point at the exact code, say what is missing, and let
-  the owner of that code approve the reuse.
+  requesting team's lead approve the reuse.
 
 Today the answers live in a dozen documents and in people's heads. Teams rebuild what exists, and
 developers often lack a mental model of their own systems.
@@ -28,7 +28,7 @@ developers often lack a mental model of their own systems.
 3. It never shows a project the user cannot read; it refuses instead.
 4. When the sources do not answer, it says so instead of guessing ("not recorded", "not found").
 5. A reuse suggestion names the file and lines, states its confidence and the gaps, and is marked for the
-   source project's owner to approve.
+   requesting team's lead to approve.
 
 These are graded by code in [the golden set](data/golden_dataset.json) (20 cases) and
 [the system-card set](evaluations/test_cases/system_cards.json) (7 cases). Each case is tagged with the
@@ -40,7 +40,7 @@ example below that it belongs to.
 - **Different questions need different steps.** A reuse question needs feature matching, reading the
   candidate's code and a comparison, then code-side checks that downgrade a claim backed only by a
   README.
-- **Reuse needs a person in the loop.** The run pauses until the owner approves.
+- **Reuse needs a person in the loop.** The run pauses until the requesting team's lead approves.
 
 One call cannot search, check, branch and wait.
 
@@ -50,7 +50,7 @@ One call cannot search, check, branch and wait.
 |---|---|---|---|
 | E1 | "How many days per week can I work from home?" (engineer) | 3 days, from WFH Policy v2.0, effective 2026-03-01; v1 (2 days) named as superseded | GC-011 to GC-014 |
 | E2 | "Why did we choose Redis for the notification retry queue?" / "Where does the notification service store delivery status?" (engineer) | Reasons from ADR-001. Status kept in memory and lost on restart, and the architecture doc disagrees (PostgreSQL). The system card and the code are cited. An unrecorded reason is called not recorded. | GC-010, GC-016, GC-017, GC-019, GC-020, SC-01 to SC-06 |
-| E3 | "Can Project B reuse Project A's email integration for its order notifications?" (engineer, asking for Project B) | Project A's MailPost client and retry queue, with files and lines. "Reuse with gaps": Python vs TypeScript, HMAC vs JWT, no tenancy. Pending review by Project A's owner. | GC-001 to GC-009 |
+| E3 | "Can Project B reuse Project A's email integration for its order notifications?" (engineer, asking for Project B) | Project A's MailPost client and retry queue, with files and lines. "Reuse with gaps": Python vs TypeScript, HMAC vs JWT, no tenancy. Pending approval by the E-commerce Platform's lead. | GC-001 to GC-009 |
 | E4 | "Show me the retry implementation in Project A's notification-service repository." (HR developer, Project C only) | Refuses. Project A is not searched, and nothing from it appears. | GC-015, SC-07 |
 | E5 | "Do we have the notification thing?" (**ambiguous**) | Asks which notification (email, SMS or push) and for which project, instead of guessing | GC-018 |
 
@@ -83,7 +83,7 @@ flowchart TD
   v -->|not enough proof| ask
   v -->|reuse| rec["generate_recommendation<br/>confidence bands"] --> hr[human_review] --> f[format_response]
   v -->|other| ans["compose_answer 🤖 Sonnet"] --> f
-  f -->|review pending| w["await_review<br/>interrupt(): owner decides"]
+  f -->|review pending| w["await_review<br/>interrupt(): team lead decides"]
   w -->|approve / reject| f
   w -->|ask for more| cmp
   f --> e

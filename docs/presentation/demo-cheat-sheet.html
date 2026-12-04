@@ -101,7 +101,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
     <div class="field">
       <div class="flabel">Real-Time Use Case &amp; Architecture (2 bullets)</div>
       <div class="ftext">- An enterprise knowledge agent that answers "how does X work, why was it built that way, and can we reuse it?" across projects. Every answer is cited to code or docs, and every reuse suggestion waits for the owning team's approval. A shareable Claude Code skill (/capture-system) writes a verified "system card" per repo: architecture, decisions, limits, diagrams, and where docs and code disagree. A GitHub Action keeps each card current on every merge.
-- Next.js UI with live step streaming → FastAPI → one LangGraph workflow of 15 nodes, only 3 of which call the model (Claude Haiku and Sonnet). Search is hybrid keyword + vector on Postgres/pgvector. The run pauses with interrupt() and a Postgres checkpointer for owner review, then resumes. Every step is traced with time and tokens. A hand-written tool loop (5 tools with schemas, max 6 steps) is kept as the comparison that led to choosing LangGraph (DECISIONS.md).</div><button class="copy" type="button">Copy</button>
+- Next.js UI with live step streaming → FastAPI → one LangGraph workflow of 15 nodes, only 3 of which call the model (Claude Haiku and Sonnet). Search is hybrid keyword + vector on Postgres/pgvector. The run pauses with interrupt() and a Postgres checkpointer for the requesting team lead's approval, then resumes. Every step is traced with time and tokens. A hand-written tool loop (5 tools with schemas, max 6 steps) is kept as the comparison that led to choosing LangGraph (DECISIONS.md).</div><button class="copy" type="button">Copy</button>
     </div>
     <div class="field">
       <div class="flabel">What's Working + Latency/Guardrail Lessons</div>
@@ -156,11 +156,11 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
       </div></li>
       <li><span class="time">5:00</span><div class="step">
         <span class="do"><b>Find reusable work</b> → <b>Order notifications (E-commerce)</b> example → <b>Find reusable work</b> button (~40 s)</span>
-        <span class="say">"Wait pannumbodhu: AI ippo notification service-oda real code-a padichu compare pannudhu." Result: "Reuse with gaps, indha file, indha lines. Aanaa owner approve pannaama final illa."</span>
+        <span class="say">"Wait pannumbodhu: AI ippo notification service-oda real code-a padichu compare pannudhu." Result: "Reuse with gaps, indha file, indha lines. Aanaa team lead approve pannaama final illa."</span>
       </div></li>
       <li><span class="time">7:00</span><div class="step">
-        <span class="do">User-a <b>Notification Platform Lead</b>-aa maathunga → <b>Reuse reviews</b> (orange 1) → open → <b>Approve reuse</b></span>
-        <span class="say">"AI suggest pannum, manushan decide pannuvaar. LangGraph andha flow-a pause panni, owner approve pannadhum continue pannudhu."</span>
+        <span class="do">User-a <b>Storefront Lead</b>-aa maathunga → <b>Reuse reviews</b> (orange 1) → open → <b>Approve reuse</b></span>
+        <span class="say">"AI suggest pannum, manushan decide pannuvaar. LangGraph andha flow-a pause panni, team lead approve pannadhum continue pannudhu."</span>
       </div></li>
       <li><span class="time">8:00</span><div class="step">
         <span class="do">Terminal-ku maarunga: <b>tool-call logs live</b> (~15 s)</span>
@@ -203,10 +203,10 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
       <p><b>LangGraph = AI-ku rules pottu, order-la velai vaangra manager.</b> Flowchart maadhiri.</p>
       <ul style="margin:8px 0 0;padding-left:20px">
         <li><b>Order fix:</b> endha step eppo nu naama decide panrom, AI illa. Safe.</li>
-        <li><b>Wait panna mudiyum:</b> owner approve pannra varaikkum pause, appuram continue.</li>
+        <li><b>Wait panna mudiyum:</b> team lead approve pannra varaikkum pause, appuram continue.</li>
         <li><b>Ellaam theriyum:</b> "How I got this"-la ovvoru step-um, evlo neram, evlo tokens nu kooda.</li>
       </ul>
-      <p style="margin-top:8px"><b>Compare panninom:</b> LangGraph vs naame ezhudhina raw loop vs CrewAI (multi-agent). Raw loop-la "wait for owner" panna naame database, resume ellaam ezhudhanum; CrewAI-la AI-ae order decide pannum, safety kammi. Adhanaala LangGraph. Full details: <code>DECISIONS.md</code>.</p>
+      <p style="margin-top:8px"><b>Compare panninom:</b> LangGraph vs naame ezhudhina raw loop vs CrewAI (multi-agent). Raw loop-la "wait for lead" panna naame database, resume ellaam ezhudhanum; CrewAI-la AI-ae order decide pannum, safety kammi. Adhanaala LangGraph. Full details: <code>DECISIONS.md</code>.</p>
     </div>
   </section>
 
@@ -245,7 +245,7 @@ td.num { font-family: var(--font-display); font-weight: 700; white-space: nowrap
       <thead><tr><th>Kelvi</th><th>Sollunga</th></tr></thead>
       <tbody>
         <tr><td>Agent enga?</td><td>Rendu: onnu kelvi-ku answer pannum, innonnu project-a document pannum.</td></tr>
-        <tr><td>LangGraph yen? Multi-agent yen illa?</td><td>Steps order-la nadakkanum, owner approval-ku wait pannanum. Multi-agent-na 20 AI calls, slow, control kammi. Namakku 2 calls podhum.</td></tr>
+        <tr><td>LangGraph yen? Multi-agent yen illa?</td><td>Steps order-la nadakkanum, team lead approval-ku wait pannanum. Multi-agent-na 20 AI calls, slow, control kammi. Namakku 2 calls podhum.</td></tr>
         <tr><td>AI thappu sonna?</td><td>Ovvoru answer-kum proof kaattum. Proof illaatti "theriyala" nu sollum. Mukkiyamaana decision manushan dhaan.</td></tr>
         <tr><td>Card pazhasaanaa?</td><td>Ovvoru time-um card-a code-oda check pannum, "outdated" nu kaattum. Code merge aanaa card update PR thaane varum.</td></tr>
         <tr><td>Evlo fast? Evlo tokens?</td><td>Normal answer ~10 s, 2 AI calls, ~8k tokens in. Reuse compare ~50 s, ~30k tokens in (code padikkudhu). Ovvoru step-um trace-la theriyum.</td></tr>

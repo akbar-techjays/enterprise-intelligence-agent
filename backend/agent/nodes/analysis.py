@@ -364,26 +364,29 @@ def generate_recommendation(state: EnterpriseAgentState) -> dict:
 
 
 def human_review(state: EnterpriseAgentState) -> dict:
-    """Assign the review. The owner of the source project (the one whose code would be reused) reviews it.
+    """Assign the review to the requester's lead: the lead of the project that wants to reuse the code.
 
-    The requester still sees the recommendation straight away, marked as a draft (option B): what waits for
-    the owner is the reuse decision, not the answer. "No strong match" suggests no reuse, so nothing needs
-    approving."""
+    The lead decides whether their team builds on the suggestion; the other team is not asked. When the
+    requesting project is unknown (a question that names none), the lead of the project whose code would be
+    reused decides instead. The requester sees the recommendation straight away, marked as a draft.
+    "No strong match" suggests no reuse, so nothing needs approving."""
     verdict_ = (state.get("recommendation") or {}).get("verdict") or {}
     previous = state.get("review") or {}
     if not verdict_.get("project"):
         review = {"required": False, "reason": "No reuse was suggested, so there is nothing to approve."}
         return {"review_status": "not_required", "review": review,
                 "trace": [{"node": "human_review", "status": "not_required"}]}
-    review = {"required": True, "project": verdict_["project"], "verdict": verdict_.get("label"),
-              "round": previous.get("round", 0) + 1}
+    requester = state.get("requested_project")
+    approver_project = requester or verdict_["project"]
+    review = {"required": True, "project": approver_project, "source_project": verdict_["project"],
+              "verdict": verdict_.get("label"), "round": previous.get("round", 0) + 1}
     return {"review_status": "pending", "review": review,
-            "trace": [{"node": "human_review", "status": "pending", "reviewer": f"owner of {verdict_['project']}",
+            "trace": [{"node": "human_review", "status": "pending", "reviewer": f"lead of {approver_project}",
                        "round": review["round"]}]}
 
 
 def await_review(state: EnterpriseAgentState) -> dict:
-    """Pause the run until the source project's owner decides (LangGraph interrupt; the state is checkpointed).
+    """Pause the run until the requester's lead decides (LangGraph interrupt; the state is checkpointed).
 
     The API resumes it with {"decision", "reason", "reviewer"}; who may decide is checked there, before resuming.
     approved / rejected end the run; needs_more_analysis sends the reviewer's note back to the comparison."""

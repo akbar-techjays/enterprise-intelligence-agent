@@ -57,7 +57,7 @@ def review_line(state: EnterpriseAgentState) -> str:
     """The status line under a recommendation, from the review state."""
     status = state.get("review_status")
     review = state.get("review") or {}
-    owner = f"the owner of {display_name(review.get('project'))}" if review.get("project") else "the source project's owner"
+    owner = f"the lead of {display_name(review.get('project'))}" if review.get("project") else "your team's lead"
     by = review.get("reviewer") or owner
     reason = f" Reason: {review['reason']}" if review.get("reason") else ""
     if status == "approved":
