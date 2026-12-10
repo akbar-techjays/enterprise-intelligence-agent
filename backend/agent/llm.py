@@ -39,19 +39,45 @@ class LLMRefusal(RuntimeError):
 LLM_CALLS: ContextVar[list[dict] | None] = ContextVar("llm_calls", default=None)
 
 
-class RecordedProvider:
-    """Wraps a provider: every structured() call is timed and logged to LLM_CALLS, success or failure."""
+TRANSIENT = {"APIConnectionError", "APITimeoutError", "InternalServerError", "ServiceUnavailableError",
+             "OverloadedError", "ConnectError", "ReadTimeout"}
 
-    def __init__(self, inner):
+
+def is_transient(exc: Exception) -> bool:
+    """A network blip or a 5xx: worth one more try. A 429 is not: SubAPI pauses a provider on usage limits, and
+    retrying only burns allowance."""
+    status = getattr(exc, "status_code", None)
+    return type(exc).__name__ in TRANSIENT or (isinstance(status, int) and status >= 500)
+
+
+class RecordedProvider:
+    """Wraps a provider with the reliability harness. Every attempt is timed and logged to LLM_CALLS.
+
+      1. transient failure (network, timeout, 5xx)  -> wait, then one retry on the same model
+      2. unusable output (refusal, no output, output that fails the schema), or the retry failed too
+                                                      -> one call on the fallback model
+      3. still failing                                -> raise; the node's own fallback takes over (every LLM
+                                                         node has a rules-only path, so the run still finishes)
+
+    The fallback model: LLM_FALLBACK_MODEL if set; otherwise a fast (Haiku) call falls back to the main model,
+    and a main-model call has no fallback."""
+
+    def __init__(self, inner, fallback_model: str | None = None, backoff_s: float = 2.0):
         self.inner = inner
         self.name = inner.name
+        self.fallback_model = fallback_model
+        self.backoff_s = backoff_s
 
-    def structured(self, *, system, user, schema, fast=False, usage=None):
+    def _fallback_for(self, model: str, fast: bool) -> str | None:
+        fb = self.fallback_model or (getattr(self.inner, "model", None) if fast else None)
+        return fb if fb and fb != model else None
+
+    def _attempt(self, model, note, *, system, user, schema, usage):
         own = LLMUsage()
         start = time.perf_counter()
         error = None
         try:
-            return self.inner.structured(system=system, user=user, schema=schema, fast=fast, usage=own)
+            return self.inner.structured(system=system, user=user, schema=schema, model=model, usage=own)
         except Exception as exc:
             error = type(exc).__name__
             raise
@@ -64,10 +90,28 @@ class RecordedProvider:
                 usage.models |= own.models
             log = LLM_CALLS.get()
             if log is not None:
-                log.append({"model": next(iter(own.models), getattr(self.inner, "fast_model" if fast else "model", "?")),
-                            "input_tokens": own.input_tokens, "output_tokens": own.output_tokens,
+                log.append({"model": model, "input_tokens": own.input_tokens, "output_tokens": own.output_tokens,
                             "latency_ms": int((time.perf_counter() - start) * 1000),
-                            **({"error": error} if error else {})})
+                            **({"note": note} if note else {}), **({"error": error} if error else {})})
+
+    def structured(self, *, system, user, schema, fast=False, usage=None):
+        model = self.inner.fast_model if fast else self.inner.model
+        kw = {"system": system, "user": user, "schema": schema, "usage": usage}
+        try:
+            return self._attempt(model, None, **kw)
+        except Exception as exc:  # noqa: BLE001
+            first = exc
+        last = first
+        if is_transient(first):
+            time.sleep(self.backoff_s)
+            try:
+                return self._attempt(model, f"retry after {type(first).__name__}", **kw)
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+        fallback = self._fallback_for(model, fast)
+        if fallback and (isinstance(last, LLMRefusal) or is_transient(last)):
+            return self._attempt(fallback, f"fallback from {model} after {type(last).__name__}", **kw)
+        raise last
 
 
 class LLMProvider(Protocol):
@@ -75,7 +119,7 @@ class LLMProvider(Protocol):
 
     def structured(
         self, *, system: str, user: str, schema: type[T], fast: bool = False, usage: LLMUsage | None = None
-    ) -> T: ...
+    ) -> T: ...  # providers also take model=..., which the harness uses for retries and fallbacks
 
 
 class AnthropicProvider:
@@ -88,8 +132,8 @@ class AnthropicProvider:
         self.model = model
         self.fast_model = fast_model
 
-    def structured(self, *, system, user, schema, fast=False, usage=None):
-        model = self.fast_model if fast else self.model
+    def structured(self, *, system, user, schema, fast=False, usage=None, model=None):
+        model = model or (self.fast_model if fast else self.model)
         start = time.perf_counter()
         response = self._client.messages.parse(
             model=model,
@@ -119,8 +163,8 @@ class OpenAIProvider:
         self.model = model
         self.fast_model = fast_model
 
-    def structured(self, *, system, user, schema, fast=False, usage=None):
-        model = self.fast_model if fast else self.model
+    def structured(self, *, system, user, schema, fast=False, usage=None, model=None):
+        model = model or (self.fast_model if fast else self.model)
         start = time.perf_counter()
         response = self._client.responses.parse(
             model=model,
@@ -159,8 +203,8 @@ class ChatCompletionsProvider:
         self.model = model
         self.fast_model = fast_model
 
-    def structured(self, *, system, user, schema, fast=False, usage=None):
-        model = self.fast_model if fast else self.model
+    def structured(self, *, system, user, schema, fast=False, usage=None, model=None):
+        model = model or (self.fast_model if fast else self.model)
         start = time.perf_counter()
         response = self._client.chat.completions.create(
             model=model,
@@ -216,5 +260,5 @@ def get_llm() -> LLMProvider:
             _provider = AnthropicProvider(s.llm_model, s.llm_fast_model, s.anthropic_api_key)
         else:
             raise ValueError(f"Unsupported LLM_PROVIDER: {s.llm_provider}")
-        _provider = RecordedProvider(_provider)
+        _provider = RecordedProvider(_provider, s.llm_fallback_model, s.llm_retry_backoff_s)
     return _provider

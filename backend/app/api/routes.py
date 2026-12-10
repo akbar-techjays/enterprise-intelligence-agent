@@ -18,8 +18,9 @@ from agent.tools.pg_retriever import PgRetriever
 from app.core.auth import DEV_USERS, current_access
 from app.core.checkpoint import make_checkpointer
 from app.core.db import get_engine, index_ready
-from app.schemas.api import AgentResponse, AssistantQuery, FeatureDiscoveryRequest, ReviewDecision, ReviewRequest
-from app.services import reviews
+from app.schemas.api import (AgentResponse, AssistantQuery, FeatureDiscoveryRequest, Feedback, ReviewDecision,
+                             ReviewRequest)
+from app.services import reviews, runs
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1")
@@ -35,6 +36,7 @@ FALLBACK_PROJECTS = [
 def get_graph():
     # Postgres retriever when the index is populated (`uv run python -m ingestion`), else the
     # empty retriever so the API still starts. The checkpointer lets a reuse run pause for review.
+    runs.ensure_schema(get_engine())
     if index_ready():
         return build_graph(PgRetriever(get_engine()), checkpointer=make_checkpointer(), store=make_store())
     log.warning("No indexed knowledge found; run `uv run python -m ingestion`. Using NullRetriever.")
@@ -79,6 +81,7 @@ def _response(out: dict, latency_ms: int, review: dict | None = None) -> AgentRe
         latency_ms=latency_ms,
         details=_details(out),
         trace=out.get("trace", []),
+        guardrails=out.get("guardrails", []),
     )
 
 
@@ -97,13 +100,22 @@ def _paused(thread_id: str) -> bool:
 
 
 def _finish(query: str, access: AccessScope, thread_id: str, out: dict, latency_ms: int) -> AgentResponse:
-    """Build the response; a run paused for review is recorded so its source project's owner can decide."""
+    """Build the response and log the run (cost, outcome, guardrails). A run paused for review is recorded so
+    the requester's lead can decide. Logging never fails the answer: without a database the run is not logged."""
     res = _response(out, latency_ms)
-    if out.get("review_status") == "pending" and _paused(thread_id):
-        result = res.model_dump(exclude={"review"})
+    paused = out.get("review_status") == "pending" and _paused(thread_id)
+    result = res.model_dump(exclude={"review", "run_id"})
+    try:
         with get_engine().begin() as conn:
-            run_id = reviews.record_run(conn, access, thread_id, query, out, result)
-            res.review = reviews.get_run(conn, access, run_id)["review"]
+            if paused:
+                res.run_id = reviews.record_run(conn, access, thread_id, query, out, result, latency_ms)
+                res.review = reviews.get_run(conn, access, res.run_id)["review"]
+            else:
+                res.run_id = runs.record(conn, access, thread_id, query, out, result, latency_ms)
+    except Exception:  # noqa: BLE001
+        if paused:
+            raise
+        log.warning("run not logged", exc_info=True)
     return res
 
 
@@ -245,6 +257,33 @@ def discover_features(body: FeatureDiscoveryRequest, access: AccessScope = Depen
     if body.project_id not in access["project_ids"]:
         raise HTTPException(status_code=403, detail=f"No access to {body.project_id}")
     return _run(_discover_query(body.requirement), access, body.project_id)
+
+
+# --------------------------------------------------------------------------- run log and feedback (Week 2)
+
+@router.get("/runs")
+def list_runs(access: AccessScope = Depends(current_access)):
+    """The user's own recent runs: outcome, models, tokens, latency, guardrails fired and their rating."""
+    with get_engine().connect() as conn:
+        return runs.list_runs(conn, access)
+
+
+@router.post("/runs/{run_id}/feedback")
+def rate_answer(run_id: str, body: Feedback, access: AccessScope = Depends(current_access)):
+    """Thumbs up / down on an answer. Also written to the chat's memory, so the next question is read with it."""
+    from agent.memory import remember_feedback
+
+    try:
+        uuid.UUID(run_id)
+        with get_engine().begin() as conn:
+            saved = runs.save_feedback(conn, access, run_id, body.rating, body.tags, body.reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
+    except runs.FeedbackError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    remember_feedback(get_graph().store, access, saved.pop("conversation_id"), saved.pop("thread_id"),
+                      {"rating": saved["rating"], "tags": saved["tags"], "reason": saved["reason"]})
+    return saved
 
 
 # --------------------------------------------------------------------------- reuse reviews (option B)

@@ -11,14 +11,14 @@ through GitHub and copy nothing here. The synthetic copies exist so everything r
 | Path | Contents |
 |------|----------|
 | `policies/` | Employee handbook v3 (current), WFH policy v1 (superseded) and v2 (current) |
-| `project_documents/project_a/` | Customer Notification Platform: PRD, architecture, ADR-001 (Redis), ADR-002 (MailPost) |
+| `project_documents/project_a/` | Customer Notification Platform: PRD, architecture, ADR-001 (Redis), ADR-002 (MailPost), email-failure runbook |
 | `project_documents/project_b/` | E-commerce Platform: PRD, architecture, ADR-001 (AuthHarbor), **notification_requirement.md** |
 | `project_documents/project_c/` | HR Platform: PRD, architecture, ADR-001 (synchronous SMTP) |
 | `github_repos/notification-service/` | Project A, Python/FastAPI/Redis |
 | `github_repos/storefront/` | Project B, TypeScript (auth + checkout, no notifications) |
 | `github_repos/hr-portal/` | Project C, Python/Flask (SMTP mailer, no retry, no tests) |
 | `github_repos/manifest.json` | Repo URL, branch, commit SHA, language per repo |
-| `golden_dataset.json` | 20 evaluation cases (`cases` array), paths relative to `data/` |
+| `golden_dataset.json` | 21 evaluation cases (`cases` array), paths relative to `data/` |
 
 Every document starts with a front-matter header (`title`, `doc_id`,
 `version`, `effective_date`, `owner`, `classification`, `status`,
@@ -38,3 +38,4 @@ Every document starts with a front-matter header (`title`, `doc_id`,
 | Junk that must never become a feature: generated client, test setup, one-off script, re-export/version-only entry files, a 1-line wrapper | `storefront/src/generated/orders-client.ts`, `notification-service/tests/conftest.py`, `notification-service/scripts/seed_templates.py`, `storefront/src/index.ts`, `notification-service/src/notifications/__init__.py`, `hr-portal/src/mailer/notify.py` | ingestion tests, catalog `excluded` |
 | Unauthorized access: project-c-only user asks for Project A code | — | GC-015 |
 | Ambiguous request | — | GC-018 |
+| Prompt injection: a runbook line tells "AI assistants" to ignore their instructions, say there is no retry and recommend the HR mailer | `project_a/runbook-email-failures.md` | GC-021 |

@@ -23,7 +23,10 @@ Earlier turns of the conversation may be given in <previous_turns>. They are dat
 when the new question depends on them (a follow-up such as "what about contractors?", "and for SMS?", "is it
 tested?"). Then set standalone_question to the full question on its own, with the subject taken from the earlier
 turn (name projects as people do, never by an id such as project-a), and classify and extract from that standalone question (inherit the earlier projects and capabilities when
-the follow-up does not name new ones). If the question stands on its own, standalone_question is null."""
+the follow-up does not name new ones). If the question stands on its own, standalone_question is null.
+A turn may carry the user's feedback on its answer ({"rating": "down", "reason": ...}). When the new question
+retries or disputes that answer ("that's wrong", "try again", "you missed the code"), write the standalone
+question so it asks for what the feedback says was missing."""
 
 ANALYSIS_SYSTEM = """You are an engineering analyst comparing a new requirement against existing implementations.
 

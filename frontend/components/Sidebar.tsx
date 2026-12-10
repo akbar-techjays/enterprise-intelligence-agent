@@ -1,6 +1,6 @@
 "use client";
 
-import { Boxes, Check, ChevronsUpDown, ClipboardCheck, Layers, MessageSquare, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
+import { Activity, Boxes, Check, ChevronsUpDown, ClipboardCheck, Layers, MessageSquare, PanelLeftClose, SquarePen, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -153,6 +153,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
     { href: "/discover", label: "Find reusable work", icon: Layers, badge: 0 },
     { href: "/systems", label: "Systems", icon: Boxes, badge: 0 },
     { href: "/reviews", label: "Reuse reviews", icon: ClipboardCheck, badge: waiting },
+    { href: "/runs", label: "Run log", icon: Activity, badge: 0 },
   ];
 
   return (

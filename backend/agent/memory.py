@@ -5,7 +5,8 @@ conversation is not one thread. Instead, `remember_turn` writes a short record o
 under the chat's id, and `understand_query` reads the last few back to resolve a follow-up such as
 "what about contractors?". The store is LangGraph's cross-thread memory: Postgres in the API, in memory for
 the CLI and tests. Records are scoped to the organisation, the user and the chat, so one user never sees
-another's turns, and they hold only what the user was already shown.
+another's turns, and they hold only what the user was already shown, plus the user's own rating of the answer
+(`remember_feedback`, from the thumbs up / down in the UI).
 """
 
 from __future__ import annotations
@@ -82,6 +83,23 @@ def remember_turn(state: EnterpriseAgentState) -> dict:
         log.warning("could not save the turn: %s", exc)
         return {"trace": [{"node": "remember_turn", "saved": False}]}
     return {"trace": [{"node": "remember_turn", "saved": True}]}
+
+
+def remember_feedback(store, access: dict, conversation_id: str | None, thread_id: str, feedback: dict) -> bool:
+    """Attach the user's rating to that turn's record, so the chat's next question is read with it
+    ("the user said this answer was wrong: ..."). Called by the feedback API, outside a graph run."""
+    ns = namespace({"conversation_id": conversation_id, "access": access})
+    if ns is None or store is None:
+        return False
+    try:
+        item = store.get(ns, _label(thread_id))
+        if item is None:
+            return False
+        store.put(ns, _label(thread_id), {**item.value, "feedback": feedback})
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not save feedback to memory: %s", exc)
+        return False
 
 
 def make_store():

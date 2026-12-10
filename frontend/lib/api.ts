@@ -2,10 +2,12 @@ import type {
   AgentResponse,
   ChunkView,
   DevUser,
+  Feedback,
   Health,
   Project,
   ReviewDecisionKind,
   ReviewList,
+  RunList,
   StepEvent,
   SystemDetail,
   SystemSummary,
@@ -101,6 +103,9 @@ export const api = {
   review: (user: string, runId: string) => call<AgentResponse>(`/api/v1/reviews/${runId}`, user),
   requestReview: (user: string, runId: string, project: string) =>
     call<AgentResponse>(`/api/v1/reviews/${runId}/request`, user, { method: "POST", body: JSON.stringify({ project }) }),
+  runs: (user: string) => call<RunList>("/api/v1/runs", user),
+  feedback: (user: string, runId: string, fb: Feedback) =>
+    call<Feedback>(`/api/v1/runs/${runId}/feedback`, user, { method: "POST", body: JSON.stringify(fb) }),
   decide: (user: string, runId: string, decision: ReviewDecisionKind, reason: string) =>
     call<AgentResponse>(`/api/v1/reviews/${runId}/decision`, user, {
       method: "POST",

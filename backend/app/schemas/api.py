@@ -28,6 +28,8 @@ class AgentResponse(BaseModel):
     details: dict | None = None  # structured parts for the UI: kind, text, conflicts, open_questions, ...
     trace: list[dict]
     review: dict | None = None  # reuse review: run_id, status, project, owners, can_review, history
+    run_id: str | None = None  # the run log row; the asker rates the answer with POST /runs/{run_id}/feedback
+    guardrails: list[dict] = []  # guardrail events of this run (masked secrets, removed source lines, ...)
 
 
 class ReviewDecision(BaseModel):
@@ -37,3 +39,10 @@ class ReviewDecision(BaseModel):
 
 class ReviewRequest(BaseModel):
     project: str = Field(description="Which of the requester's projects: its lead decides")
+
+
+class Feedback(BaseModel):
+    rating: str = Field(description="up | down")
+    tags: list[str] = Field(default_factory=list, max_length=5,
+                            description="wrong, missing_source, not_relevant, outdated, too_slow")
+    reason: str | None = Field(default=None, max_length=2000)

@@ -54,20 +54,13 @@ def _audit(conn: Connection, access: AccessScope, action: str, run_id: str, deta
     )
 
 
-def record_run(conn: Connection, access: AccessScope, thread_id: str, query: str, out: dict, result: dict) -> str:
-    """Store a run that is waiting for review. Returns the run id."""
+def record_run(conn: Connection, access: AccessScope, thread_id: str, query: str, out: dict, result: dict,
+               latency_ms: int = 0) -> str:
+    """Store a run that is waiting for review (the run log row, see runs.py). Returns the run id."""
+    from app.services import runs
+
     review = out.get("review") or {}
-    tid = conn.execute(
-        text("INSERT INTO agent_threads (user_id, thread_id, title) VALUES (:u, :t, :title) RETURNING id"),
-        {"u": access["user_id"], "t": thread_id, "title": query[:200]},
-    ).scalar()
-    run_id = str(conn.execute(
-        text("""INSERT INTO agent_runs (thread_id, user_id, query, intent, status, result, requested_project,
-                                        review_project, review_status)
-                VALUES (:t, :u, :q, :i, 'awaiting_review', CAST(:r AS jsonb), :rp, :vp, 'not_requested') RETURNING id"""),
-        {"t": tid, "u": access["user_id"], "q": query, "i": out.get("intent"), "r": json.dumps(result, default=str),
-         "rp": out.get("requested_project"), "vp": out.get("requested_project")},
-    ).scalar())
+    run_id = runs.record(conn, access, thread_id, query, out, result, latency_ms, paused=True)
     _audit(conn, access, "reuse_suggested", run_id, {"source_project": review.get("source_project")})
     return run_id
 
@@ -155,7 +148,7 @@ def list_runs(conn: Connection, access: AccessScope) -> dict:
                        r.created_at, r.result->'recommendation'->'verdict'->>'label' AS verdict,
                        u.display_name AS requester
                 FROM agent_runs r JOIN users u ON u.id = r.user_id
-                WHERE u.organization_id = :o AND r.review_status <> 'not_requested'
+                WHERE u.organization_id = :o AND r.review_status IS NOT NULL AND r.review_status <> 'not_requested'
                   AND (r.user_id = :u OR r.review_project = ANY(:owned))
                 ORDER BY r.created_at DESC LIMIT 100"""),
         {"o": access["organization_id"], "u": access["user_id"], "owned": list(owned)},

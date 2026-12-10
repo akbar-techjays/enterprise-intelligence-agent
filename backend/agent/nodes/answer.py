@@ -13,6 +13,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
+from agent.guardrails import neutralize
 from agent.llm import get_llm, llm_available
 from agent.prompts import ANSWER_SYSTEM
 from agent.sources import SourcePack, cited_in
@@ -59,10 +60,23 @@ def _rules_answer(pack: SourcePack, ids: list[str]) -> dict:
     quote = ""
     if best:
         body = pack.hit(best)["content"].split("\n", 1)[-1].strip()  # drop the "Title (path)" header line
+        body, _ = neutralize(body)
         excerpt = " ".join(ln.strip() for ln in body.splitlines() if ln.strip())[:400]
         quote = f"From the best current source [{best}]: \"{excerpt}\"\n\n"
     return {"answerable": bool(ids), "text": quote + "Relevant sources:\n" + "\n".join(lines), "cited": ids,
             "conflicts": [], "open_questions": [], "source": "rules"}
+
+
+def _feedback_note(state: EnterpriseAgentState) -> str:
+    """For a follow-up in a chat where the user marked the previous answer as wrong: what they said, so the new
+    answer can fix it. It is the user's own note about the earlier answer, never a source of facts."""
+    last = (state.get("history") or [None])[-1]
+    fb = (last or {}).get("feedback") or {}
+    if not state.get("asked") or fb.get("rating") != "down":
+        return ""
+    said = "; ".join(filter(None, [", ".join(fb.get("tags") or []), (fb.get("reason") or "").replace("<", " ")]))
+    return (f"<user_feedback>The user marked the previous answer as not good"
+            f"{': ' + said if said else ''}. Address that if the sources allow; it adds no facts.</user_feedback>\n")
 
 
 def compose_answer(state: EnterpriseAgentState) -> dict:
@@ -73,7 +87,8 @@ def compose_answer(state: EnterpriseAgentState) -> dict:
         ans = _rules_answer(pack, ids)
         errors = []
     else:
-        prompt = f"<question>\n{state['query']}\n</question>\n\n<sources>\n{pack.render()}\n</sources>"
+        prompt = (f"<question>\n{state['query']}\n</question>\n{_feedback_note(state)}"
+                  f"\n<sources>\n{pack.render()}\n</sources>")
         try:
             out = get_llm().structured(system=ANSWER_SYSTEM, user=prompt, schema=GroundedAnswer)
             text = pack.clean_text(out.answer)
@@ -96,9 +111,15 @@ def compose_answer(state: EnterpriseAgentState) -> dict:
 
     ans["citations"] = [pack.citation(s) for s in ans["cited"]]
     ans["searched"] = sorted({pack.citation(s).get("title") for s in ids})
+    if ans["source"] == "rules":
+        pack.render()  # the rules answer quotes sources too: count what the guardrail would remove
+    guarded = {"guarded_lines": sum(pack.guarded.values())} if pack.guarded else {}
     return {
         "answer": ans,
         "errors": errors,
+        "guardrails": [{"check": "source_injection", "action": "removed_lines", "sources": sorted(pack.guarded),
+                        "lines": sum(pack.guarded.values())}] if pack.guarded else [],
         "trace": [{"node": "compose_answer", "source": ans["source"], "sources": len(ids),
-                   "cited": len(ans["cited"]), "answerable": ans["answerable"], "conflicts": len(ans["conflicts"])}],
+                   "cited": len(ans["cited"]), "answerable": ans["answerable"], "conflicts": len(ans["conflicts"]),
+                   **guarded}],
     }

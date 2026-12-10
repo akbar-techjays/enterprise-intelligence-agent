@@ -10,6 +10,8 @@ from __future__ import annotations
 import html
 import re
 
+from agent.guardrails import neutralize
+
 SOURCE_CHARS = 1600
 MARKER = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)*)\]")
 
@@ -28,6 +30,7 @@ class SourcePack:
     def __init__(self) -> None:
         self._by_id: dict[str, dict] = {}
         self._keys: dict[tuple, str] = {}
+        self.guarded: dict[str, int] = {}  # source id -> lines the injection guardrail removed (agent/guardrails.py)
 
     def add(self, hit: dict) -> str:
         key = hit_key(hit)
@@ -53,7 +56,10 @@ class SourcePack:
             h = self._by_id[sid]
             c = h["citation"]
             attrs = " ".join(f'{a}="{html.escape(str(c[a]))}"' for a in _ATTRS if c.get(a) is not None)
-            body = h["content"][:SOURCE_CHARS].replace("</source>", "</ source>")
+            body, removed = neutralize(h["content"][:SOURCE_CHARS])
+            if removed:
+                self.guarded[sid] = removed
+            body = body.replace("</source>", "</ source>")
             out.append(f'<source id="{sid}" {attrs}>\n{body}\n</source>')
         return "\n".join(out)
 

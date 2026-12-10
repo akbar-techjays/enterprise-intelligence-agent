@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { AgentResponse, Citation } from "@/lib/types";
 import { Markdown } from "./Markdown";
 import { RecommendationView } from "./Recommendation";
+import { FeedbackButtons, GuardrailNote } from "./Feedback";
 import { CiteChip, SourceStrip, SourceViewer } from "./Sources";
 import { Trace } from "./Trace";
 import { shortProject } from "./UserContext";
@@ -178,6 +179,7 @@ export function ResultView({ res, onAsk }: { res: AgentResponse; onAsk?: (q: str
         </p>
       )}
       {main}
+      <GuardrailNote events={res.guardrails} />
       {sources.length > 0 && (
         <section>
           <h3 className="mb-2 text-xs font-medium text-zinc-500">
@@ -188,6 +190,7 @@ export function ResultView({ res, onAsk }: { res: AgentResponse; onAsk?: (q: str
       )}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-zinc-500">
         {kind === "answer" && <CopyButton text={d?.text ?? res.answer} />}
+        <FeedbackButtons runId={res.run_id} />
         <span className="rounded-md px-1.5 py-1">
           {INTENT_LABEL[res.intent] ?? res.intent}
           {res.requested_project ? ` · ${shortProject(res.requested_project)}` : ""} · {(res.latency_ms / 1000).toFixed(0)}s

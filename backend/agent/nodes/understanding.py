@@ -117,10 +117,24 @@ def _baseline_follow_up(query: str, history: list[dict]) -> str | None:
     return None
 
 
+def _named(text: str) -> str:
+    """Project ids the model copied into a rewritten question become names: the UI shows this text."""
+    from agent.projects import display_name
+
+    for slug in set(re.findall(r"\bproject-[a-z0-9]+\b", text)):
+        name = display_name(slug)
+        if name != slug and name in text:  # already named: drop the id, and the comma or brackets it leaves
+            text = re.sub(rf",\s*{slug}\b|\b{slug},\s*|\s*\({slug}\)|\b{slug}\b", "", text)
+        else:
+            text = re.sub(rf"\b{slug}\b", name, text)
+    return text
+
+
 def _with_history(query: str, history: list[dict]) -> str:
     if not history:
         return query
-    turns = [{k: t.get(k) for k in ("question", "intent", "projects", "capabilities", "answer")} for t in history]
+    turns = [{k: t.get(k) for k in ("question", "intent", "projects", "capabilities", "answer", "feedback") if t.get(k)}
+             for t in history]
     return (f"<previous_turns>\n{json.dumps(turns, ensure_ascii=False)}\n</previous_turns>\n"
             f"<question>\n{query}\n</question>")
 
@@ -132,7 +146,7 @@ def understand_query(state: EnterpriseAgentState) -> dict:
         result = get_llm().structured(system=UNDERSTAND_SYSTEM, user=_with_history(query, history),
                                       schema=QueryUnderstanding, fast=True)
         source = "llm"
-        standalone = (result.standalone_question or "").strip() if history else ""
+        standalone = _named((result.standalone_question or "").strip()) if history else ""
     else:
         standalone = _baseline_follow_up(query, history) or ""
         result = _keyword_baseline(standalone or query)
@@ -163,7 +177,8 @@ def understand_query(state: EnterpriseAgentState) -> dict:
         "clarification_question": result.clarification_question,
         "trace": [{"node": "understand_query", "source": source, "intent": result.intent.value,
                    **({"earlier_turns": len(history)} if history else {}),
-                   **({"follow_up": True, "understood_as": standalone} if "asked" in memory else {})}],
+                   **({"follow_up": True, "understood_as": standalone} if "asked" in memory else {}),
+                   **({"feedback_seen": True} if any(t.get("feedback") for t in history) else {})}],
     }
 
 

@@ -94,6 +94,37 @@ export type AgentResponse = {
   details: AnswerDetails | null;
   trace: TraceStep[];
   review?: ReviewInfo | null;
+  run_id?: string | null;
+  guardrails?: GuardrailEvent[];
+};
+
+/** A guardrail that fired during a run (backend agent/guardrails.py). */
+export type GuardrailEvent = { check: string; action: string; kinds?: string[]; lines?: number; count?: number; sources?: string[] };
+
+export type FeedbackTag = "wrong" | "missing_source" | "not_relevant" | "outdated" | "too_slow";
+export type Feedback = { rating: "up" | "down"; tags: FeedbackTag[]; reason: string | null };
+
+export type RunItem = {
+  run_id: string;
+  query: string;
+  intent: string | null;
+  status: string;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+  llm_calls: number;
+  recovered_calls: number;
+  logged: boolean;
+  guardrails: GuardrailEvent[];
+  created_at: string;
+  feedback: Feedback | null;
+};
+
+export type RunList = {
+  items: RunItem[];
+  totals: { runs: number; avg_latency_ms: number; input_tokens: number; output_tokens: number; guardrail_events: number;
+            recovered_calls: number; rated: number; thumbs_up: number; thumbs_down: number };
 };
 
 export type ReviewStatus = "not_requested" | "pending" | "approved" | "rejected" | "deciding" | "not_required";

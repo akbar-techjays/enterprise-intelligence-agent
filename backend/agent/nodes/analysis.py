@@ -245,8 +245,11 @@ def compare_implementations(state: EnterpriseAgentState, retriever=None) -> dict
     return {
         "comparison_jobs": jobs, "compare_round": round_,
         "source_index": {sid: pack.citation(sid) for sid in [f"S{i}" for i in range(1, len(pack) + 1)]},
+        "guardrails": [{"check": "source_injection", "action": "removed_lines", "sources": sorted(pack.guarded),
+                        "lines": sum(pack.guarded.values())}] if pack.guarded else [],
         "trace": [{"node": "compare_implementations", "source": "plan", "parallel_jobs": len(jobs),
-                   "sources": len(pack), "round": round_}],
+                   "sources": len(pack), "round": round_,
+                   **({"guarded_lines": sum(pack.guarded.values())} if pack.guarded else {})}],
     }
 
 

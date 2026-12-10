@@ -21,11 +21,12 @@ function loadGraph(user: string): Promise<AgentGraph> {
 // Where each node sits: [column 0–4, row]. Only the placement lives here; the nodes and edges themselves come
 // from the compiled LangGraph graph (GET /api/v1/graph), so a node added in code still appears (at the bottom).
 const PLACE: Record<string, [number, number]> = {
-  __start__: [2, 0], understand_query: [2, 1], classify_intent: [2, 2], check_permissions: [2, 3],
-  retrieve_policies: [0, 4], retrieve_projects: [2, 4], search_github: [2, 5],
-  match_features: [3, 6], compare_implementations: [3, 7], compare_candidate: [3, 8], merge_comparisons: [3, 9],
-  verify_evidence: [1, 10], compose_answer: [0, 11], generate_recommendation: [2, 11], human_review: [2, 12],
-  ask_clarification: [4, 12], format_response: [1, 13], remember_turn: [2, 14], __end__: [1, 15], await_review: [3, 15],
+  __start__: [2, 0], guard_input: [2, 1], understand_query: [2, 2], classify_intent: [2, 3], check_permissions: [2, 4],
+  retrieve_policies: [0, 5], retrieve_projects: [2, 5], search_github: [2, 6],
+  match_features: [3, 7], compare_implementations: [3, 8], compare_candidate: [3, 9], merge_comparisons: [3, 10],
+  verify_evidence: [1, 11], compose_answer: [0, 12], generate_recommendation: [2, 12], human_review: [2, 13],
+  ask_clarification: [4, 13], format_response: [1, 14], guard_output: [1, 15], remember_turn: [2, 16], __end__: [1, 17],
+  await_review: [3, 17],
 };
 const COL = 172, ROW = 60, W = 160, H = 38, PAD = 20;
 
@@ -63,7 +64,7 @@ export function LiveGraph({ user, visits, status }: { user: string; visits: Visi
 export function GraphSvg({ graph, visits, status }: { graph: AgentGraph; visits: Visit[]; status: RunStatus }) {
   // Placement, with any node the layout does not know appended below.
   const pos = new Map<string, [number, number]>();
-  let extra = 16;
+  let extra = 18;
   for (const n of graph.nodes) pos.set(n.id, PLACE[n.id] ?? [4, extra++]);
   const rows = Math.max(...[...pos.values()].map(([, r]) => r)) + 1;
   const width = 4 * COL + W + 2 * PAD + 24;

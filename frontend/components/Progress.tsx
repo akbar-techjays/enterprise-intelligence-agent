@@ -48,6 +48,7 @@ export const visitsFromSteps = (steps: StepEvent[]): Visit[] =>
                       project: typeof s.info.project === "string" ? s.info.project : undefined }));
 
 export const STEP_LABEL: Record<string, string> = {
+  guard_input: "Checked the question (guardrail)",
   understand_query: "Understood the question",
   classify_intent: "Worked out what kind of question it is",
   check_permissions: "Checked your project access",
@@ -59,6 +60,7 @@ export const STEP_LABEL: Record<string, string> = {
   compare_candidate: "Compared one candidate's code (in parallel)",
   merge_comparisons: "Joined the comparisons and checked their sources",
   remember_turn: "Saved this turn for follow-up questions",
+  guard_output: "Checked the answer (guardrail)",
   verify_evidence: "Checked the evidence behind each source",
   compose_answer: "Wrote the answer with citations",
   generate_recommendation: "Built the recommendation",
@@ -69,6 +71,7 @@ export const STEP_LABEL: Record<string, string> = {
 };
 
 const NEXT_HINT: Record<string, string> = {
+  guard_input: "Understanding the question",
   understand_query: "Classifying the question",
   classify_intent: "Checking your access",
   check_permissions: "Searching your sources",
@@ -104,7 +107,10 @@ function detail(s: StepEvent): string | null {
     case "check_permissions":
       return Array.isArray(i.denied) && i.denied.length ? `no access to ${i.denied.join(", ")}` : null;
     case "compose_answer":
-      return `${i.cited} sources cited`;
+      return `${i.cited} sources cited${i.guarded_lines ? `, ${i.guarded_lines} instruction-like source line${i.guarded_lines === 1 ? "" : "s"} removed` : ""}`;
+    case "guard_input":
+    case "guard_output":
+      return i.events ? `${i.events} check${i.events === 1 ? "" : "s"} fired` : "nothing to fix";
     default:
       return null;
   }

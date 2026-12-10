@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     llm_provider: str = "subapi"  # subapi | openai | anthropic
     llm_model: str = "claude/sonnet"
     llm_fast_model: str = "claude/haiku"
+    llm_fallback_model: str | None = None  # tried once when a call fails or returns unusable output
+    llm_retry_backoff_s: float = 2.0  # wait before retrying a transient failure (network, timeout, 5xx)
     openai_api_key: str | None = None
     openai_base_url: str | None = None  # SubAPI: http://127.0.0.1:8787/v1
     subapi_api_key: str | None = None  # only if SUBAPI_API_KEY is set on the gateway

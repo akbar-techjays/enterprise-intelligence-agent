@@ -44,7 +44,7 @@ def test_follow_up_uses_the_earlier_turn(graph):
     assert out["query"].startswith("How many days per week can I work from home?")
     assert out["intent"] == "POLICY_SEARCH"
     assert any("work_from_home" in c["path"] for c in out["citations"])
-    step = out["trace"][0]
+    step = next(t for t in out["trace"] if t["node"] == "understand_query")
     assert step["node"] == "understand_query" and step["follow_up"] and step["earlier_turns"] == 1
 
 

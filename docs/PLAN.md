@@ -29,7 +29,25 @@
 
 **Week 1 cut line if time runs short:** keep policy Q&A + feature discovery + citations; drop PDF/DOCX (dataset is markdown) and the project-intelligence screen.
 
-## Week 2 — Harness engineering (Dec 7–12): context, tools, memory, feedback
+## Week 2 — Harness engineering (Dec 7–12): context, tools, memory, feedback, guardrails
+
+**Status (Dec 10):** done, see [README → Week 2: the harness](../README.md#week-2-the-harness) and
+[DECISIONS.md → Harness](../DECISIONS.md#harness-week-2-decided-2026-12-10).
+
+| Item | Status |
+|---|---|
+| Postgres checkpointer + thread id, multi-turn follow-ups | ✅ (Dec 4): checkpointer for review pauses, store for conversation memory |
+| `human_review` as a real `interrupt()`, approve / reject / needs more analysis | ✅ (Dec 2–4) |
+| Access scope from `project_members` | ✅ (Week 1) |
+| audit_log rows for every retrieval (ids only) | ✅ `query`, `retrieve`, `feedback` rows per run |
+| Retries with backoff, refusal handling, model fallback, timeouts | ✅ one retry on transient errors (not 429), one fallback call, 150 s timeout, rules-only path last |
+| Tool-argument validation | ✅ raw loop validates tool input against each JSON Schema (Week 1); graph tools are code-called |
+| Prompt-injection defence + golden case | ✅ source guardrail + GC-021 planted runbook line |
+| Structured per-run trace stored on `agent_runs` (tokens, latency, model) | ✅ every run, Run log page |
+| Source freshness: re-index on content-hash change, superseded/deleted | ✅ (Week 1 ingestion) |
+| New: secret masking on input and output, citation access re-check | ✅ `guard_input`, `guard_output` |
+| New: user feedback (thumbs, tags, reason) → memory + draft eval cases | ✅ |
+
 
 Carried from Week 1 observations:
 - Latency: feature questions take 25–45s (one Sonnet call over ~20 sources). Try Haiku for compare, or stream.

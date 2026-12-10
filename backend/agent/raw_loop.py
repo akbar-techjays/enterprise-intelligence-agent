@@ -104,13 +104,15 @@ def run_tool(step: Step, retriever, access, sources: dict[str, dict]) -> str:
         return ""
     if not hits:
         return "No results you are allowed to see."
+    from agent.guardrails import neutralize
+
     lines = []
     for h in hits:
         sid = f"S{len(sources) + 1}"
         sources[sid] = h
         c = h["citation"]
         where = c["path"] + (f":{c['lines']}" if c.get("lines") else "")
-        lines.append(f'<result id="{sid}" path="{where}" status="{c.get("status", "")}">\n{h["content"][:900]}\n</result>')
+        lines.append(f'<result id="{sid}" path="{where}" status="{c.get("status", "")}">\n{neutralize(h["content"][:900])[0]}\n</result>')
     return "\n".join(lines)
 
 

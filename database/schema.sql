@@ -193,7 +193,25 @@ CREATE TABLE agent_runs (
     requested_project TEXT,                -- project the requester works on
     review_project TEXT,                   -- project whose code would be reused; its owners review
     review_status  TEXT,                   -- pending | approved | rejected | not_required
+    conversation_id TEXT,                  -- the chat the run belongs to (memory store namespace)
+    llm_calls      INT,
+    guardrails     JSONB NOT NULL DEFAULT '[]',  -- guardrail events of the run (agent/guardrails.py)
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX agent_runs_user_created ON agent_runs (user_id, created_at DESC);
+
+-- A user's rating of an answer (thumbs up / down, tags, reason). Down-votes feed the chat's memory and
+-- become draft eval cases (evaluations/feedback_cases.py).
+CREATE TABLE answer_feedback (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id      UUID NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+    user_id     UUID NOT NULL REFERENCES users(id),
+    rating      TEXT NOT NULL CHECK (rating IN ('up', 'down')),
+    tags        TEXT[] NOT NULL DEFAULT '{}',
+    reason      TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (run_id, user_id)
 );
 
 CREATE TABLE approvals (

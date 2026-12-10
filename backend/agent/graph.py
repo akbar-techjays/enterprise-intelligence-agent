@@ -1,17 +1,19 @@
 """LangGraph workflow — one orchestrated graph with specialised nodes (PRD §7.4).
 
-  START -> understand_query (reads earlier turns of the chat from the store) -> classify_intent -> check_permissions
+  START -> guard_input (masks secrets in the question, flags rule-override attempts)
+        -> understand_query (reads earlier turns of the chat from the store) -> classify_intent -> check_permissions
      POLICY_SEARCH                     -> retrieve_policies ---------------------------------> verify_evidence
      PROJECT_SEARCH / TECHNICAL        -> retrieve_projects -> search_github ----------------> verify_evidence
      FEATURE_* / REUSE / IMPACT        -> retrieve_projects -> search_github -> match_features
                                           -> compare_implementations (plans one job per candidate)
                                              => compare_candidate x N (LLM, in parallel via Send)
                                           -> merge_comparisons --------------------------------> verify_evidence
-     CLARIFICATION or denied-only      -> ask_clarification -> remember_turn -> END
+     CLARIFICATION or denied-only      -> ask_clarification -> guard_output -> remember_turn -> END
   verify_evidence -> insufficient? ask_clarification
                   -> feature intents: generate_recommendation -> human_review -> format_response
                   -> otherwise: compose_answer (LLM) -> unanswerable? ask_clarification : format_response
-  format_response -> remember_turn (saves the turn for follow-up questions)
+  format_response -> guard_output (masks secrets, re-checks every citation against the user's access)
+                  -> remember_turn (saves the turn for follow-up questions)
                   -> review pending? await_review (interrupt: the requesting team's lead decides)
                         approved / rejected  -> format_response -> remember_turn -> END
                         needs_more_analysis  -> compare_implementations (with the reviewer's note) -> ...
@@ -36,6 +38,7 @@ import time
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
+from agent.guardrails import guard_input, guard_output
 from agent.memory import remember_turn
 from agent.nodes.access import check_permissions
 from agent.nodes.analysis import (
@@ -58,7 +61,6 @@ from agent.nodes.retrieval import (
 from agent.nodes.understanding import classify_intent, understand_query
 from agent.state import FEATURE_INTENTS, EnterpriseAgentState, Intent
 from agent.tools.retriever import KnowledgeRetriever, NullRetriever
-
 
 # The steps that call a model, and which one. Everything else is plain code. Shown on the UI's live graph.
 MODEL_NODES = {"understand_query": "Haiku", "compare_candidate": "Sonnet", "compose_answer": "Sonnet"}
@@ -152,6 +154,7 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None, 
     def _add(graph, name, fn):
         graph.add_node(name, traced(name, fn))
 
+    _add(g, "guard_input", guard_input)
     _add(g, "understand_query", understand_query)
     _add(g, "classify_intent", classify_intent)
     _add(g, "check_permissions", check_permissions)
@@ -168,11 +171,13 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None, 
     _add(g, "compose_answer", compose_answer)
     _add(g, "ask_clarification", ask_clarification)
     _add(g, "format_response", format_response)
+    _add(g, "guard_output", guard_output)
     _add(g, "remember_turn", remember_turn)
     if checkpointer is not None:
         g.add_node("await_review", await_review)  # pauses via interrupt(); not timed
 
-    g.add_edge(START, "understand_query")
+    g.add_edge(START, "guard_input")
+    g.add_edge("guard_input", "understand_query")
     g.add_edge("understand_query", "classify_intent")
     g.add_edge("classify_intent", "check_permissions")
     g.add_conditional_edges(
@@ -195,8 +200,9 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None, 
     g.add_conditional_edges("compose_answer", route_after_answer, ["format_response", "ask_clarification"])
     g.add_edge("generate_recommendation", "human_review")
     g.add_edge("human_review", "format_response")
-    g.add_edge("ask_clarification", "remember_turn")
-    g.add_edge("format_response", "remember_turn")
+    g.add_edge("ask_clarification", "guard_output")
+    g.add_edge("format_response", "guard_output")
+    g.add_edge("guard_output", "remember_turn")
     if checkpointer is not None:
         g.add_conditional_edges("remember_turn", route_after_remember, ["await_review", END])
         g.add_conditional_edges("await_review", route_after_review, ["compare_implementations", "format_response"])

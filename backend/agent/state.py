@@ -80,6 +80,7 @@ class EnterpriseAgentState(TypedDict, total=False):
     citations: list[dict]
 
     # --- harness / observability ---
+    guardrails: Annotated[list[dict], operator.add]  # every guardrail that fired (agent/guardrails.py)
     trace: Annotated[list[dict], operator.add]
     errors: Annotated[list[str], operator.add]
     review_history: Annotated[list[dict], operator.add]  # every review decision, in order
