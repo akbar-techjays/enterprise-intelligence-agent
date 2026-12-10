@@ -27,10 +27,6 @@ class FixtureRetriever:
                       "path": "github_repos/hr-portal/README.md", "title": "hr-portal README"}},
     ]
 
-    def search_policies(self, query, access, k=6):
-        return [{"content": "3 WFH days", "citation": {"source_type": "policy", "title": "WFH Policy v2",
-                 "path": "policies/work_from_home_policy_v2.md", "status": "current"}}]
-
     def search_project_docs(self, query, access, projects=None, k=8):
         return []
 
@@ -38,7 +34,11 @@ class FixtureRetriever:
         return []
 
     def search_code(self, query, access, projects=None, k=8):
-        return []
+        if "retry code" not in query.lower() or "project-a" not in access["project_ids"]:
+            return []
+        return [{"content": "MAX_ATTEMPTS = 5", "citation": {
+            "source_type": "code", "evidence_type": "implementation", "project": "project-a", "title": "retry.py",
+            "path": "github_repos/notification-service/src/notifications/retry.py", "status": "current"}}]
 
     def find_features(self, capabilities, access, exclude_project=None, query=None, terms=None):
         return [f for f in self.FEATURES if f["project"] in access["project_ids"]]
@@ -53,10 +53,16 @@ def run(graph, query, access=ENGINEER, project=None):
     return graph.invoke({"query": query, "access": access, "requested_project": project, "trace": []})
 
 
-def test_policy_question_cites_current_policy(graph):
-    out = run(graph, "What is our work from home policy?")
-    assert out["intent"] == "POLICY_SEARCH"
-    assert out["citations"][0]["path"].endswith("work_from_home_policy_v2.md")
+def test_code_question_cites_the_code(graph):
+    out = run(graph, "Show me the retry code in the notification service")
+    assert out["intent"] == "TECHNICAL_KNOWLEDGE"
+    assert out["citations"][0]["path"].endswith("retry.py")
+
+
+def test_hr_question_is_out_of_scope(graph):
+    out = run(graph, "How many days a week can I work from home?")
+    assert out["intent"] == "CLARIFICATION" and out["clarification_required"]
+    assert "code and systems only" in out["final_response"] and out["citations"] == []
 
 
 def test_feature_discovery_ranks_project_a_and_marks_c_documented_only(graph):
@@ -119,7 +125,7 @@ def test_stream_endpoint_emits_steps_then_result(monkeypatch):
     monkeypatch.setattr(routes, "current_access", lambda: ENGINEER)
     app.dependency_overrides[routes.current_access] = lambda: ENGINEER
     try:
-        with TestClient(app).stream("POST", "/api/v1/assistant/stream", json={"query": "What is our work from home policy?"}) as r:
+        with TestClient(app).stream("POST", "/api/v1/assistant/stream", json={"query": "Show me the retry code in the notification service"}) as r:
             body = "".join(r.iter_text())
     finally:
         app.dependency_overrides.clear()

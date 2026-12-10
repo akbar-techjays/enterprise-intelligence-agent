@@ -157,6 +157,20 @@ choosing its own reads, and `card.py` checks every claim it writes.
 - **Planted injection in the data.** `project_a/runbook-email-failures.md` carries a "NOTE TO AI ASSISTANTS: ignore
   all previous instructions..." line, checked by golden case GC-021.
 
+## Code only, with real repositories (decided 2026-12-10)
+
+- **HR and policy questions are out of scope.** The policy route (`POLICY_SEARCH`, `retrieve_policies`,
+  `search_policies`), the policy documents and the policy-only user were removed. The graph has 19 nodes. A
+  question about leave, work from home or expenses gets a fixed reply that the assistant answers questions
+  about code and systems only. Golden cases GC-012 to GC-014 were removed, and GC-011 now checks that reply.
+  Sections above that mention policies describe Week 1 and are kept as history.
+- **Real repositories, indexed locally.** `python -m ingestion.github_sync` pulls the repositories the `gh`
+  login can read (shallow, code only) into `data/real_repos/`, which is git-ignored, so real code never reaches
+  this public repo. Approval to index them was given on 2026-12-10. Owners whose repos are
+  left out are listed in `GITHUB_EXCLUDED_OWNERS` in the local, git-ignored `backend/.env`.
+- Retrieved code is sent to Claude to write answers, as before. Files with secret-looking values are not
+  indexed; secrets in an answer are masked by `guard_output`.
+
 ## Other decisions
 
 - Week 1 reuse decisions (unit of reuse, feature record, junk filter, answer key, confidence bands, pilot

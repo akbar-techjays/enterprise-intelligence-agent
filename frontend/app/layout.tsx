@@ -10,7 +10,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "Northwind Knowledge Agent", template: "%s · Northwind Knowledge" },
-  description: "Answers about company policies and projects, and reuse suggestions across teams, each backed by its sources.",
+  description: "Answers about how our code is built, and reuse suggestions across teams, each backed by its sources.",
 };
 
 export const viewport: Viewport = {

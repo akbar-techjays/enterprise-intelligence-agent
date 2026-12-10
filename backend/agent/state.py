@@ -6,7 +6,6 @@ from typing import Annotated, Any, TypedDict
 
 
 class Intent(str, Enum):
-    POLICY_SEARCH = "POLICY_SEARCH"
     PROJECT_SEARCH = "PROJECT_SEARCH"
     FEATURE_DISCOVERY = "FEATURE_DISCOVERY"
     FEATURE_COMPARISON = "FEATURE_COMPARISON"
@@ -32,7 +31,6 @@ class AccessScope(TypedDict):
     user_id: str
     role: str
     project_ids: list[str]  # project slugs the user may read
-    can_read_policies: bool
 
 
 class EnterpriseAgentState(TypedDict, total=False):
@@ -52,7 +50,6 @@ class EnterpriseAgentState(TypedDict, total=False):
     entities: dict[str, Any]  # projects, capabilities, technologies, constraints
 
     # --- retrieval (all items carry a `citation` dict) ---
-    retrieved_policies: list[dict]
     retrieved_documents: list[dict]
     retrieved_code: list[dict]
     related_features: list[dict]

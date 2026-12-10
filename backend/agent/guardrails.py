@@ -105,9 +105,7 @@ def _readable(citation: dict, access: dict) -> bool:
     project = citation.get("project")
     if project:
         return project in (access.get("project_ids") or [])
-    if citation.get("doc_type") == "policy":
-        return bool(access.get("can_read_policies"))
-    return True  # org-wide, non-policy material (none today)
+    return False  # every source belongs to a project; one without a project is never shown
 
 
 def guard_output(state: EnterpriseAgentState) -> dict:

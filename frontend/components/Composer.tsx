@@ -59,7 +59,7 @@ export const Composer = forwardRef<
           }
         }}
         rows={1}
-        placeholder={placeholder ?? "Ask anything about policies, projects or code…"}
+        placeholder={placeholder ?? "Ask anything about our projects and code…"}
         className={`block w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] outline-none placeholder:text-zinc-400 focus-visible:outline-none ${large ? "min-h-[64px]" : "min-h-[48px]"}`}
         aria-label="Your question"
         autoFocus

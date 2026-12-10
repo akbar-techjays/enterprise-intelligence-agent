@@ -26,6 +26,9 @@ class Settings(BaseSettings):
 
     github_token: str | None = None
     github_source: str = "local"  # local | github
+    # Comma-separated GitHub owners whose repos `ingestion.github_sync` never pulls. Set it in backend/.env
+    # (git-ignored), so the names stay out of this public repository.
+    github_excluded_owners: str = ""
 
     data_dir: Path = REPO_ROOT / "data"
     dev_default_user: str = "engineer@northwind.example"

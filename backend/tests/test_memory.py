@@ -18,7 +18,7 @@ from agent.tools.local_retriever import LocalRetriever
 from app.core.auth import DEV_USERS
 
 DATA = Path(__file__).resolve().parents[2] / "data"
-ENGINEER, EMPLOYEE = DEV_USERS["engineer@northwind.example"], DEV_USERS["employee@northwind.example"]
+ENGINEER, HR_DEV = DEV_USERS["engineer@northwind.example"], DEV_USERS["hr.dev@northwind.example"]
 
 
 @pytest.fixture(scope="module")
@@ -38,12 +38,12 @@ def ask(graph, question, conv="chat-1", access=ENGINEER, thread=None, project=No
 
 
 def test_follow_up_uses_the_earlier_turn(graph):
-    ask(graph, "How many days per week can I work from home?")
-    out = ask(graph, "and is it different for new joiners?")
-    assert out["asked"] == "and is it different for new joiners?"
-    assert out["query"].startswith("How many days per week can I work from home?")
-    assert out["intent"] == "POLICY_SEARCH"
-    assert any("work_from_home" in c["path"] for c in out["citations"])
+    ask(graph, "Show me the retry code in the notification service")
+    out = ask(graph, "and is it different for SMS?")
+    assert out["asked"] == "and is it different for SMS?"
+    assert out["query"].startswith("Show me the retry code in the notification service")
+    assert out["intent"] == "TECHNICAL_KNOWLEDGE"
+    assert any("notification-service" in c["path"] for c in out["citations"])
     step = next(t for t in out["trace"] if t["node"] == "understand_query")
     assert step["node"] == "understand_query" and step["follow_up"] and step["earlier_turns"] == 1
 
@@ -55,15 +55,15 @@ def test_follow_up_keeps_the_project(graph):
 
 
 def test_without_history_the_same_words_stand_alone(graph):
-    out = ask(graph, "and is it different for new joiners?", conv="fresh-chat")
+    out = ask(graph, "and is it different for SMS?", conv="fresh-chat")
     assert "asked" not in out and out["history"] == []
 
 
 def test_memory_is_per_user_and_per_chat(graph):
-    ask(graph, "How many days per week can I work from home?", conv="shared-id")
-    other_user = ask(graph, "and is it different for new joiners?", conv="shared-id", access=EMPLOYEE)
+    ask(graph, "Show me the retry code in the notification service", conv="shared-id")
+    other_user = ask(graph, "and is it different for SMS?", conv="shared-id", access=HR_DEV)
     assert other_user["history"] == []
-    other_chat = ask(graph, "and is it different for new joiners?", conv="another-chat")
+    other_chat = ask(graph, "and is it different for SMS?", conv="another-chat")
     assert other_chat["history"] == []
 
 
@@ -74,8 +74,8 @@ def test_a_paused_reuse_turn_does_not_block_the_chat(graph):
                 project="project-b")
     assert reuse["review_status"] == "pending"
     assert graph.get_state({"configurable": {"thread_id": "reuse-1"}}).next == ("await_review",)
-    nxt = ask(graph, "How many days per week can I work from home?", thread="policy-1")
-    assert nxt["intent"] == "POLICY_SEARCH" and len(nxt["history"]) == 1
+    nxt = ask(graph, "Show me the retry code in the notification service", thread="code-1")
+    assert nxt["intent"] == "TECHNICAL_KNOWLEDGE" and len(nxt["history"]) == 1
     done = graph.invoke(Command(resume={"decision": "approved", "reason": "ok", "reviewer": "Lead B"}),
                         {"configurable": {"thread_id": "reuse-1"}})
     assert done["review_status"] == "approved"

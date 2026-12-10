@@ -30,7 +30,7 @@ from agent.nodes.analysis import (
 )
 from agent.nodes.answer import compose_answer
 from agent.nodes.response import ask_clarification, format_response
-from agent.nodes.retrieval import make_retrieve_policies, make_retrieve_projects, make_search_github
+from agent.nodes.retrieval import make_retrieve_projects, make_search_github
 from agent.nodes.understanding import classify_intent, understand_query
 
 APPEND = {"trace", "errors", "review_history", "candidate_assessments"}  # LangGraph's reducers, by hand
@@ -46,7 +46,7 @@ def build(retriever):
 
     nodes = {
         "understand_query": understand_query, "classify_intent": classify_intent,
-        "check_permissions": check_permissions, "retrieve_policies": make_retrieve_policies(retriever),
+        "check_permissions": check_permissions,
         "retrieve_projects": make_retrieve_projects(retriever), "search_github": make_search_github(retriever),
         "match_features": match_features, "compare_implementations": make_compare_implementations(retriever),
         "merge_comparisons": merge_comparisons, "verify_evidence": verify_evidence,
@@ -81,9 +81,6 @@ def build(retriever):
             if route == "ask_clarification":
                 await self.node("ask_clarification")
                 return StopEvent(result=self.state)
-            if route == "retrieve_policies":
-                await self.node("retrieve_policies")
-                return Finish()
             await self.node("retrieve_projects")
             await self.node("search_github")
             if route_after_github(self.state) != "match_features":

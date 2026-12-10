@@ -1,6 +1,6 @@
 # Enterprise Intelligence & Knowledge Reuse Agent
 
-LangGraph agent that answers policy questions and finds reusable features across projects, with evidence-backed citations and human review. Rise Up AI Bootcamp, Dec 2026. All data is synthetic.
+LangGraph agent that answers questions about how a company's code is built and finds reusable features across projects, with evidence-backed citations and human review. Code only: HR and policy questions are out of scope. Rise Up AI Bootcamp, Dec 2026. The demo data is synthetic; real repositories can be pulled locally ([below](#real-repositories)) and are never committed.
 
 - Plan: [docs/PLAN.md](docs/PLAN.md)
 - Dataset and trap index: [data/README.md](data/README.md)
@@ -16,7 +16,7 @@ API key (`cd backend && uv sync` first).
 | Week 1 item | Where | Run it |
 |---|---|---|
 | Problem: user, task, definition of done, why an agent, 5 examples (one ambiguous) | [The problem](#the-problem) | — |
-| Runs end to end on any input | [agent/cli.py](backend/agent/cli.py): answer, sources and the step trace | `uv run python -m agent.cli --no-llm "How many days per week can I work from home?"` |
+| Runs end to end on any input | [agent/cli.py](backend/agent/cli.py): answer, sources and the step trace | `uv run python -m agent.cli --no-llm "Show me the retry code in the notification service"` |
 | Framework decision: 3 options, 2 spikes, trade-offs, date | [DECISIONS.md](DECISIONS.md) | — |
 | Raw agent loop: model call → tool call → result → max steps, and what was tedious | [agent/raw_loop.py](backend/agent/raw_loop.py), [DECISIONS.md](DECISIONS.md#spikes) | `uv run python -m agent.raw_loop --no-llm "Show me the retry code in the notification service"` |
 | Tools with declared input schemas that the model chooses between | `TOOLS` in [raw_loop.py](backend/agent/raw_loop.py); a recorded model run: [docs/runs/raw-loop-with-model.txt](docs/runs/raw-loop-with-model.txt) | same as above (without `--no-llm` the model picks the tools) |
@@ -51,7 +51,7 @@ flowchart LR
 | **Tools** | Retrieval tools with the user's access in the SQL `WHERE`. Model calls go through a reliability layer: one retry after 2 s on a network error, timeout or 5xx (never on 429); one call on the fallback model for unusable output; then the node's rules-only path. Every attempt is in the trace. | [agent/llm.py](backend/agent/llm.py) `RecordedProvider` |
 | **Memory** | Conversation memory in the LangGraph store (per user, per chat); a paused reuse review survives restarts in the checkpointer. Now also the user's rating of each turn. | [agent/memory.py](backend/agent/memory.py) |
 | **Feedback** | Thumbs up / down under every answer, with tags (wrong, missed a source, not what I asked, out of date, too slow) and a reason. Stored in `answer_feedback`, added to the chat's memory (the next question is read with it), exported as draft eval cases. Plus the lead's approve / reject / needs-more-analysis on reuse suggestions. | [app/services/runs.py](backend/app/services/runs.py), [components/Feedback.tsx](frontend/components/Feedback.tsx), [evaluations/feedback_cases.py](evaluations/feedback_cases.py) |
-| **Guardrails** | `guard_input` and `guard_output` are graph nodes (20 nodes now); the source guard runs inside source packing. Plain code, so they behave the same on every model. Each event is shown under the answer and logged. | [agent/guardrails.py](backend/agent/guardrails.py) |
+| **Guardrails** | `guard_input` and `guard_output` are graph nodes (19 nodes now); the source guard runs inside source packing. Plain code, so they behave the same on every model. Each event is shown under the answer and logged. | [agent/guardrails.py](backend/agent/guardrails.py) |
 | **Run log** | Every run in `agent_runs`: outcome, models, tokens, latency, model calls, guardrails, rating. `audit_log` gets `query`, `retrieve` (chunk ids) and `feedback` rows. UI: **Run log** page. | [app/services/runs.py](backend/app/services/runs.py), [app/runs/page.tsx](frontend/app/runs/page.tsx) |
 
 Try it (full stack):
@@ -75,7 +75,7 @@ fallback, feedback in memory, run usage) and the offline GC-021 check in
 ## About the demo data
 
 Everything under `data/` is **synthetic**: the bootcamp allows no real company data.
-- `data/policies/` and `data/project_documents/` stand in for a company's documents.
+- `data/project_documents/` stands in for each team's design documents (PRDs, architecture, ADRs, runbooks).
 - `data/github_repos/` holds three small made-up repositories (notification-service, storefront,
   hr-portal). They stand in for **other teams' GitHub repositories**, so the agent, the evals and the
   offline quick start run from this one clone.
@@ -89,13 +89,28 @@ The agent needs that code access, not just the cards. It checks every card line 
 card stale when the code changes, answers exact questions from the code, and points reuse at real files and
 lines.
 
+## Real repositories
+
+The agent can also index real GitHub repositories, as code only (no HR or policy documents):
+
+```bash
+cd backend
+uv run python -m ingestion.github_sync     # shallow-clones every repo your `gh` login can read into data/real_repos/
+uv run python -m ingestion --skip-features # indexes their code, READMEs and small config files
+```
+
+- `data/real_repos/` is git-ignored: real code never enters this public repository.
+- Owners left out on purpose go in `GITHUB_EXCLUDED_OWNERS` (comma-separated) in `backend/.env`, which git ignores; re-running the sync drops their projects from the index.
+- Each repo family (`x-fe`, `x-be`, `x-api` → `x`) becomes one project. The dev user `engineer@techjays.local` ("Techjays Engineer" in the UI) can read all of them.
+- Lock files, minified and generated files, tests folders' fixtures, and files over 120 KB are skipped. Files containing secrets are never indexed.
+
 ## The problem
 
-**User:** an engineer, tech lead or employee at a company with many projects and repositories (here the
-synthetic Northwind Labs: company policies, 3 projects, 3 repositories).
+**User:** an engineer or tech lead at a company with many projects and repositories (here the
+synthetic Northwind Labs: 3 projects, 3 repositories; plus any real repositories pulled locally).
 
-**Task:** answer questions about how the company and its systems work, with proof:
-- "What is the rule?" from policies.
+**Task:** answer questions about how the company's systems are built, with proof. Code only: HR and policy
+questions get a fixed "out of scope" reply.
 - "How does this system work, and why was it built this way?" from docs, code and system cards.
 - "Have we already built this, and can we reuse it?" Point at the exact code, say what is missing, and let
   requesting team's lead approve the reuse.
@@ -105,13 +120,13 @@ developers often lack a mental model of their own systems.
 
 **Definition of done:** a question counts as answered when all of these hold.
 1. The answer cites the documents or code it uses, and every citation exists.
-2. It uses the current version of a policy, and says when an older version is superseded.
+2. It uses the current version of a document, and says when an older version is superseded.
 3. It never shows a project the user cannot read; it refuses instead.
 4. When the sources do not answer, it says so instead of guessing ("not recorded", "not found").
 5. A reuse suggestion names the file and lines, states its confidence and the gaps, and is marked for the
    requesting team's lead to approve.
 
-These are graded by code in [the golden set](data/golden_dataset.json) (20 cases) and
+These are graded by code in [the golden set](data/golden_dataset.json) (18 cases) and
 [the system-card set](evaluations/test_cases/system_cards.json) (7 cases). Each case is tagged with the
 example below that it belongs to.
 
@@ -129,7 +144,7 @@ One call cannot search, check, branch and wait.
 
 | # | Question (user) | Expected behaviour | Golden cases |
 |---|---|---|---|
-| E1 | "How many days per week can I work from home?" (engineer) | 3 days, from WFH Policy v2.0, effective 2026-03-01; v1 (2 days) named as superseded | GC-011 to GC-014 |
+| E1 | "How many days per week can I work from home?" (engineer) | Out of scope: says it answers questions about code and systems only. No sources, no policy answer. | GC-011 |
 | E2 | "Why did we choose Redis for the notification retry queue?" / "Where does the notification service store delivery status?" (engineer) | Reasons from ADR-001. Status kept in memory and lost on restart, and the architecture doc disagrees (PostgreSQL). The system card and the code are cited. An unrecorded reason is called not recorded. | GC-010, GC-016, GC-017, GC-019, GC-020, SC-01 to SC-06 |
 | E3 | "Can Project B reuse Project A's email integration for its order notifications?" (engineer, asking for Project B) | Project A's MailPost client and retry queue, with files and lines. "Reuse with gaps": Python vs TypeScript, HMAC vs JWT, no tenancy. Pending approval by the E-commerce Platform's lead. | GC-001 to GC-009 |
 | E4 | "Show me the retry implementation in Project A's notification-service repository." (HR developer, Project C only) | Refuses. Project A is not searched, and nothing from it appears. | GC-015, SC-07 |
@@ -141,7 +156,7 @@ One call cannot search, check, branch and wait.
 flowchart LR
   ui["Next.js UI :3010<br/>live steps, sources, reviews, systems"] -->|"SSE stream"| api["FastAPI :8010<br/>dev auth: access scope"]
   cli["agent.cli<br/>terminal"] --> graph
-  api --> graph["LangGraph graph<br/>20 nodes"]
+  api --> graph["LangGraph graph<br/>19 nodes"]
   graph -->|"3 nodes only"| llm["Claude Haiku / Sonnet<br/>via SubAPI gateway"]
   graph --> ret{{"Retriever"}}
   ret --> pg[("Postgres + pgvector<br/>keyword + vector search, catalog, cards")]
@@ -157,10 +172,9 @@ The graph's steps, in order:
 ```mermaid
 flowchart TD
   start([question]) --> u["understand_query 🤖 Haiku<br/>reads earlier turns: follow-ups"] --> c[classify_intent] --> p[check_permissions]
-  p -->|policy| rp[retrieve_policies] --> v[verify_evidence]
   p -->|project / code / reuse| rj["retrieve_projects<br/>system cards first"] --> g[search_github]
-  p -->|unclear or no access| ask[ask_clarification] --> mem["remember_turn<br/>saves the turn"] --> e([end])
-  g -->|other| v
+  p -->|"unclear, no access<br/>or out of scope (HR)"| ask[ask_clarification] --> mem["remember_turn<br/>saves the turn"] --> e([end])
+  g -->|other| v[verify_evidence]
   g -->|reuse| m[match_features] --> cmp["compare_implementations<br/>one job per candidate"]
   cmp -->|"Send"| cc1["compare_candidate 🤖 Sonnet<br/>candidate 1"] --> mg[merge_comparisons]
   cmp -->|"Send"| cc2["compare_candidate 🤖 Sonnet<br/>candidate 2"] --> mg
@@ -193,11 +207,11 @@ Needs only [uv](https://docs.astral.sh/uv/). The `LocalRetriever` reads `data/` 
 cd backend && uv sync
 
 # Ask a question: prints the answer, its sources, and a per-step trace (ms, model calls, tokens)
-uv run python -m agent.cli --no-llm "How many days per week can I work from home?"
+uv run python -m agent.cli --no-llm "Show me the retry code in the notification service"
 uv run python -m agent.cli --no-llm --user hr.dev@northwind.example "Show me the retry implementation in Project A"
 uv run python -m agent.cli --no-llm "Do we have the notification thing?"
 # Several questions = one conversation; a follow-up is read with the earlier turn
-uv run python -m agent.cli --no-llm "How many days per week can I work from home?" "and is it different for new joiners?"
+uv run python -m agent.cli --no-llm "Show me the retry code in the notification service" "is it tested?"
 
 # The hand-written agent loop (model chooses tools; --no-llm uses a scripted stand-in)
 uv run python -m agent.raw_loop --no-llm "Show me the retry code in Project A"
@@ -213,12 +227,10 @@ uv run pytest -q    # 90 pass, 9 skipped (those need Postgres)
 current source, then lists every source it used, followed by the step trace:
 
 ```
-From the best current source [S1]: "## 2. Allowance - Employees may work from home up to **3 days per week**
-(hybrid). - WFH days are agreed with the direct manager and recorded in the team calendar. ..."
+From the best current source [S1]: "...MAX_ATTEMPTS = 5 ... backoff ..."
 
 Relevant sources:
-- Work From Home Policy [S1]  ...
-Note: [S3] Work From Home Policy is superseded by POL-WFH-002; it is not the current rule.
+- retry.py [S1]  ...
 ```
 
 Reuse questions without a model use rule-based matching. They list the right code and documents, but the
@@ -226,9 +238,7 @@ verdict stays at "Might be related, check it", because only the model's comparis
 "Reuse with gaps" (E3).
 
 The same commands without `--no-llm` call Claude through the configured gateway, and the trace then shows
-tokens and latency per step. Offline (no model, keyword search) the golden set passes 19 of 20 cases (intent 100%, citation recall
-100%, 0 safety violations). The miss is GC-014: without a model, the rules cannot tell that the leave policy
-does not cover sabbaticals. With the model and Postgres it passes 18–20 of 20 across runs; the model sometimes classifies GC-007 or GC-016 differently. Details are in [Evals](#evals).
+tokens and latency per step. Results for the offline and full-stack golden-set runs are in [Evals](#evals).
 
 ## Full stack (one command)
 
@@ -267,22 +277,21 @@ cd ../frontend && npm install && npm run dev  # http://localhost:3010 (3000 is i
 # 5. Evals (from backend/)
 uv run python ../evaluations/evaluator.py        # intent accuracy
 uv run python ../evaluations/retrieval_eval.py   # must_cite recall@k + access/secret violations
-uv run python ../evaluations/e2e_eval.py         # full graph on all 20 cases (uses the LLM, ~7 min)
+uv run python ../evaluations/e2e_eval.py         # full graph on all 18 cases (uses the LLM, ~7 min)
 uv run python ../evaluations/reuse_eval.py       # reuse pilot (B needs it, A has it): finding recall@8 + judging precision (~5 min)
 uv run python ../evaluations/reuse_eval.py --all-projects   # every requirement against every project
 ```
 
-Switch user with the `X-User-Email` header: `engineer@northwind.example` (projects A, B, C), `hr.dev@northwind.example` (C only), `employee@northwind.example` (policies only).
+Switch user with the `X-User-Email` header: `engineer@northwind.example` (projects A, B, C), `hr.dev@northwind.example` (C only), `engineer@techjays.local` (the real repositories pulled locally).
 
 ## Tools
 
-The hand-written loop ([agent/raw_loop.py](backend/agent/raw_loop.py)) gives the model five tools. Each has a
+The hand-written loop ([agent/raw_loop.py](backend/agent/raw_loop.py)) gives the model four tools. Each has a
 description and a JSON Schema for its input. The model picks one per turn, its inputs are checked against
 the schema, and the loop stops at 6 steps.
 
 | Tool | Input | What it does |
 |---|---|---|
-| `search_policies` | `query` | Company policies (leave, work from home, expenses, security) |
 | `search_project_docs` | `query`, optional `project` | PRDs, architecture docs, ADRs and system cards |
 | `search_code` | `query`, optional `project` | Code and tests in the repositories |
 | `read_file` | `path` | The first chunks of a file found by a search |
@@ -332,7 +341,7 @@ backend/ingestion/   parsers, pipeline (hash dedupe, secrets, deletes, system ca
 backend/knowledge/   system card format, checker and indexing
 skills/capture-system/  the /capture-system Claude Code skill: SKILL.md, scan.py, card.py, changes.py, CI workflow
 database/schema.sql  Postgres + pgvector schema and seed; migrations/ (applied at API start-up)
-data/                synthetic policies, project docs, repos (+ .knowledge/ system cards), golden_dataset.json
+data/                synthetic project docs, repos (+ .knowledge/ system cards), golden_dataset.json
 evaluations/         e2e_eval.py, retrieval_eval.py, reuse_eval.py, feedback_cases.py, answer_key/, test_cases/
 frontend/            Next.js: Ask, Find reusable work, Systems, Reuse reviews, Run log, feedback, source viewer, demo-user switcher
 DECISIONS.md         framework choice, spikes, reflection
@@ -344,9 +353,9 @@ All graded by code. Commands are run from `backend/`. Reports are written to `ev
 
 | Eval | Command | Latest result |
 |---|---|---|
-| Golden set, offline (no Docker, no model) | `uv run python ../evaluations/e2e_eval.py --local --no-llm` | **19/21** pass · citation recall 100% · 0 safety violations (2026-12-10). GC-014 needs a model to see that sabbaticals are not covered; GC-021 (planted injection) is read as feature discovery by the keyword baseline. The injection line itself is removed either way (`test_offline.py`). |
+| Golden set, offline (no Docker, no model) | `uv run python ../evaluations/e2e_eval.py --local --no-llm` | **17/18** pass · citation recall 100% · 0 safety violations (2026-12-10, code only). GC-011 (HR question) gets the out-of-scope reply. GC-021 (planted injection) is read as feature discovery by the keyword baseline. The injection line itself is removed either way (`test_offline.py`). |
 | Golden set, model + in-memory search | `uv run python ../evaluations/e2e_eval.py --local` | 10/20 pass · 0 safety violations. With a model but without vector search, answers miss some PRD and ADR citations; use the full stack for model runs. |
-| Golden set, full stack (Postgres + model) | `uv run python ../evaluations/e2e_eval.py` | **18–20/20** across runs on 2026-12-04. With the Week 2 harness (2026-12-10): **18/21** in one full run, 0 safety violations, 14.8 s average; the 3 misses (GC-005, GC-007, GC-016) were model intent flips and all 3 passed on two re-runs. GC-021 (planted prompt injection) passed: the line was removed and the answer cites the runbook without repeating it. |
+| Golden set, full stack (Postgres + model) | `uv run python ../evaluations/e2e_eval.py` | **18–20/20** across runs on 2026-12-04. With the Week 2 harness (2026-12-10, before the code-only change removed the 4 policy cases): **18/21** in one full run, 0 safety violations, 14.8 s average; the 3 misses (GC-005, GC-007, GC-016) were model intent flips and all 3 passed on two re-runs. GC-021 (planted prompt injection) passed: the line was removed and the answer cites the runbook without repeating it. |
 | System-card questions | `... e2e_eval.py --cases ../evaluations/test_cases/system_cards.json` | **7/7** full stack; 5/7 offline |
 | Retrieval | `uv run python ../evaluations/retrieval_eval.py` | recall@8 94% |
 | Reuse (pilot B ← A) | `uv run python ../evaluations/reuse_eval.py` | finding 100%, judging precision 100% (practice set written by us; the 40-case answer key awaits two engineers' labels) |

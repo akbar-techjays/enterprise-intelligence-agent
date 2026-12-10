@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(not index_ready(), reason="Postgres index not av
 
 ENGINEER = DEV_USERS["engineer@northwind.example"]
 HR_DEV = DEV_USERS["hr.dev@northwind.example"]
-EMPLOYEE = DEV_USERS["employee@northwind.example"]
+NO_PROJECTS = {**ENGINEER, "user_id": "00000000-0000-0000-0000-0000000000ff", "project_ids": []}
 
 
 @pytest.fixture(scope="module")
@@ -20,13 +20,6 @@ def retriever():
     from agent.tools.pg_retriever import PgRetriever
 
     return PgRetriever(get_engine())
-
-
-def test_current_policy_outranks_superseded(retriever):
-    hits = retriever.search_policies("How many days per week can I work from home?", ENGINEER)
-    assert hits[0]["citation"]["path"] == "policies/work_from_home_policy_v2.md"
-    v1 = [h for h in hits if h["citation"]["path"].endswith("_v1.md")]
-    assert all(h["citation"]["status"] == "superseded" for h in v1)
 
 
 def test_code_hits_carry_repo_commit_and_lines(retriever):
@@ -40,7 +33,7 @@ def test_access_is_enforced_in_sql(retriever):
     paths = [h["citation"]["path"] for h in retriever.search_code("retry implementation notification-service", HR_DEV)]
     paths += [h["citation"]["path"] for h in retriever.search_project_docs("retry queue redis", HR_DEV)]
     assert paths and all("hr-portal" in p or "project_c" in p for p in paths)
-    assert retriever.search_code("retry", EMPLOYEE) == []
+    assert retriever.search_code("retry", NO_PROJECTS) == []
     assert retriever.search_project_docs("retry", HR_DEV, projects=["project-a"]) == []
 
 
@@ -70,7 +63,6 @@ def test_access_scope_comes_from_project_members():
 
     assert load_access("hr.dev@northwind.example")["project_ids"] == ["project-c"]
     assert load_access("engineer@northwind.example")["project_ids"] == ["project-a", "project-b", "project-c"]
-    assert load_access("employee@northwind.example")["project_ids"] == []
     assert load_access("nobody@northwind.example") is None
 
 
@@ -93,4 +85,4 @@ def test_read_files_respects_access(retriever):
     paths = ["github_repos/notification-service/src/notifications/retry.py", "github_repos/hr-portal/src/mailer/smtp_sender.py"]
     assert {h["citation"]["path"] for h in retriever.read_files(paths, ENGINEER)} == set(paths)
     assert {h["citation"]["path"] for h in retriever.read_files(paths, HR_DEV)} == {paths[1]}
-    assert retriever.read_files(paths, EMPLOYEE) == []
+    assert retriever.read_files(paths, NO_PROJECTS) == []

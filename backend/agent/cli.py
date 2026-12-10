@@ -11,7 +11,7 @@ Retriever: --local (default) reads data/ in memory, so no Docker or Postgres is 
 Postgres index built by `python -m ingestion`.
 Model: Claude through the configured gateway when one is set; --no-llm runs the keyword baseline and the
 rule-based comparison (every step still runs and is traced).
-Users (seeded): engineer@ (projects A, B, C), hr.dev@ (C only), employee@ (policies only); domain northwind.example.
+Users (seeded): engineer@ (projects A, B, C), hr.dev@ (C only), engineer@techjays.local (real repos); domain northwind.example.
 """
 
 from __future__ import annotations

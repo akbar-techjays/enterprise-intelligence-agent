@@ -2,7 +2,7 @@
 
 It reads the same files the Postgres indexer reads (same discovery, secret filter and parsers), keeps the
 chunks in memory and ranks them with BM25 keyword scoring. It applies the same access rule as the Postgres
-retriever: a user only gets chunks from policies they may read and projects they belong to. Superseded
+retriever: a user only gets chunks from projects they belong to. Superseded
 versions are ranked down unless the question is about history. System cards are searched as their own
 scope, as in Postgres.
 
@@ -79,7 +79,7 @@ class LocalRetriever:
             parsed = parse_file(sf.abs_path, text)
             doc_type = classify_doc_type(sf.rel_path)
             meta = parsed.meta
-            scope = ("policy" if doc_type == "policy" else "code" if sf.repo else "project_docs")
+            scope = "code" if sf.repo else "project_docs"
             for c in parsed.chunks:
                 self._add(scope, sf.project_slug, parsed.title, sf.rel_path, doc_type, evidence_type_for(doc_type),
                           c.content, c.section, c.start_line, c.end_line, meta)
@@ -117,7 +117,7 @@ class LocalRetriever:
             "scope": scope, "project": project, "content": f"{header}\n{content}",
             "_tokens": _tokens(f"{title} {path} {section or ''} {content}"),
             "citation": {k: v for k, v in {
-                "source_type": {"policy": "policy", "code": "code", "test": "test", "readme": "readme",
+                "source_type": {"code": "code", "test": "test", "readme": "readme",
                                 "release_notes": "release_notes", "system_card": "system_card"}.get(doc_type,
                                                                                                     "project_document"),
                 "doc_type": doc_type, "evidence_type": evidence_type, "title": title, "path": path,
@@ -168,9 +168,6 @@ class LocalRetriever:
             if len(out) >= k:
                 break
         return out
-
-    def search_policies(self, query: str, access: AccessScope, k: int = 6) -> list[dict]:
-        return self._search("policy", query, None, k) if access["can_read_policies"] else []
 
     def search_project_docs(self, query, access, projects=None, k=8):
         pids = self._allowed(access, projects)

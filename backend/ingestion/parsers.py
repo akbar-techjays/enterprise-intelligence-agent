@@ -227,7 +227,8 @@ def parse_docx(path: Path) -> tuple[str, list[Chunk]]:
 # --------------------------------------------------------------------------- dispatcher
 
 TEXT_SUFFIXES = {".md", ".markdown", ".txt", ".rst"}
-CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".java", ".rb", ".cs"}
+CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".java", ".rb", ".cs",
+                 ".php", ".dart", ".kt", ".swift", ".rs", ".vue", ".svelte"}
 CONFIG_SUFFIXES = {".json", ".toml", ".yaml", ".yml", ".cfg", ".ini", ".example"}
 
 
@@ -258,8 +259,6 @@ def classify_doc_type(rel_path: str) -> str:
     """doc_type from the data-relative path. Drives evidence_type, so it is rule-based."""
     p = rel_path.lower()
     name = p.rsplit("/", 1)[-1]
-    if p.startswith("policies/"):
-        return "policy"
     if p.startswith("project_documents/"):
         if "prd" in name:
             return "prd"

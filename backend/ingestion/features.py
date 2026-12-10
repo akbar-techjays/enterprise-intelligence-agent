@@ -418,14 +418,16 @@ def _propose(slug: str, files: dict[str, dict], batch: list[str], several: bool)
         return _fallback(subset), usage, f"{type(exc).__name__}"
 
 
-def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None) -> dict:
+def build_catalog(conn: Connection, org_id: str, use_llm: bool | None = None, slug_like: str | None = None) -> dict:
+    """`slug_like`: only rebuild projects whose slug matches this SQL LIKE pattern (e.g. 'gh-%' for real repos)."""
     use_llm = llm_available() if use_llm is None else use_llm
     usage = LLMUsage()
     summary: dict[str, list[dict]] = {}
     uncovered: dict[str, list[str]] = {}
     excluded: dict[str, list[dict]] = {}
     batch_info: dict[str, dict] = {}
-    projects = conn.execute(text("SELECT id, slug, name FROM projects WHERE organization_id=:o"), {"o": org_id}).all()
+    projects = conn.execute(text("SELECT id, slug, name FROM projects WHERE organization_id=:o AND slug LIKE :s"),
+                            {"o": org_id, "s": slug_like or "%"}).all()
 
     for project_id, slug, project_name in projects:
         files = _project_files(conn, org_id, str(project_id))

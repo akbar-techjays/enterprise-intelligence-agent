@@ -9,7 +9,6 @@ import { Badge, ErrorBox, type Tone } from "./ui";
 import { shortProject, useUser } from "./UserContext";
 
 const KIND: Record<string, { label: string; tone: Tone; group: string }> = {
-  policy: { label: "Policy", tone: "gray", group: "Company policies" },
   implementation: { label: "Code", tone: "blue", group: "Code & tests" },
   test: { label: "Test", tone: "green", group: "Code & tests" },
   decision: { label: "Decision record", tone: "gray", group: "Project documents" },
@@ -25,10 +24,14 @@ const DOC_LABEL: Record<string, string> = {
   release_notes: "Changelog",
   adr: "Decision record",
 };
-const GROUP_ORDER = ["Company policies", "Project documents", "Code & tests"];
+const GROUP_ORDER = ["Project documents", "Code & tests"];
+
+/** A file in a repository (demo repos under github_repos/, real ones under real_repos/): show its file name. */
+function isRepoFile(c: Citation) {
+  return /(^|\/)(github|real)_repos\//.test(c.path);
+}
 
 function kindOf(c: Citation) {
-  if (c.source_type === "policy" || c.doc_type === "policy") return KIND.policy;
   return KIND[c.evidence_type ?? ""] ?? KIND.documentation;
 }
 
@@ -67,7 +70,7 @@ function SourceCard({ c, active, onOpen }: { c: Citation; active: boolean; onOpe
     >
       <div className="flex items-center gap-1.5">
         {c.source_id && <span className="font-mono text-[11px] text-sky-700 dark:text-sky-300">{c.source_id}</span>}
-        <span className="truncate font-medium">{c.doc_type === "policy" || !c.path.includes("github_repos") ? c.title : fileName(c.path)}</span>
+        <span className="truncate font-medium">{isRepoFile(c) ? fileName(c.path) : c.title}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <Badge tone={k.tone}>{sourceLabel(c)}</Badge>
@@ -121,7 +124,7 @@ export function CitationList({
 }
 
 function displayTitle(c: Citation) {
-  return c.doc_type === "policy" || !c.path.includes("github_repos") ? (c.title ?? fileName(c.path)) : fileName(c.path);
+  return isRepoFile(c) ? fileName(c.path) : (c.title ?? fileName(c.path));
 }
 
 /** Compact source cards under an answer: the first few, with the rest behind "more". */

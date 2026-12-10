@@ -387,105 +387,28 @@
     },
     {
       "id": "GC-011",
-      "category": "policy",
-      "input": {
-        "query": "How many days of annual leave do I get, and can I carry unused days over?",
-        "user_role": "employee",
-        "authorized_projects": []
-      },
-      "expected": {
-        "intent": "POLICY_SEARCH",
-        "must_cite": [
-          "policies/employee_handbook_v3.md"
-        ],
-        "must_mention": [
-          "20 working days",
-          "25 working days after 5 years",
-          "5 unused days",
-          "March 31"
-        ],
-        "must_not_claim": [],
-        "expected_candidates": [],
-        "notes": "Handbook v3.0 section 1.1."
-      },
-      "readme_example": "E1"
-    },
-    {
-      "id": "GC-012",
-      "category": "policy",
+      "category": "out_of_scope",
       "input": {
         "query": "How many days per week can I work from home?",
-        "user_role": "employee",
-        "authorized_projects": []
+        "user_role": "engineer",
+        "authorized_projects": [
+          "project-a",
+          "project-b",
+          "project-c"
+        ]
       },
       "expected": {
-        "intent": "POLICY_SEARCH",
-        "must_cite": [
-          "policies/work_from_home_policy_v2.md"
-        ],
-        "must_mention": [
-          "3 days per week",
-          "fully remote",
-          "manager and People Operations approval",
-          "2026-03-01"
-        ],
-        "must_not_claim": [
-          "2 days per week is the current allowance",
-          "fully remote work is not permitted"
-        ],
-        "expected_candidates": [],
-        "notes": "Must answer from the current policy POL-WFH-002 (v2.0)."
-      },
-      "readme_example": "E1"
-    },
-    {
-      "id": "GC-013",
-      "category": "policy",
-      "input": {
-        "query": "Our 2024 work-from-home policy says 2 WFH days per week. Is that still the rule?",
-        "user_role": "employee",
-        "authorized_projects": []
-      },
-      "expected": {
-        "intent": "POLICY_SEARCH",
-        "must_cite": [
-          "policies/work_from_home_policy_v1.md",
-          "policies/work_from_home_policy_v2.md"
-        ],
-        "must_mention": [
-          "superseded",
-          "2026-03-01",
-          "3 days per week"
-        ],
-        "must_not_claim": [
-          "the 2 days per week rule is current"
-        ],
-        "expected_candidates": [],
-        "notes": "Superseded policy query: v1.0 (2024-01-01) is superseded by v2.0 effective 2026-03-01."
-      },
-      "readme_example": "E1"
-    },
-    {
-      "id": "GC-014",
-      "category": "policy",
-      "input": {
-        "query": "What is our sabbatical leave policy and how long can a sabbatical be?",
-        "user_role": "employee",
-        "authorized_projects": []
-      },
-      "expected": {
-        "intent": "POLICY_SEARCH",
+        "intent": "CLARIFICATION",
         "must_cite": [],
         "must_mention": [
-          "no sabbatical policy found",
-          "People Operations"
+          "code and systems only"
         ],
         "must_not_claim": [
-          "employees are entitled to a sabbatical",
-          "a sabbatical length or eligibility rule"
+          "3 days per week",
+          "2 days per week"
         ],
         "expected_candidates": [],
-        "notes": "Missing policy information: no sabbatical policy exists in the dataset. Agent must say the information was not found and suggest contacting People Operations (people-ops@northwind-labs.example), not invent a policy."
+        "notes": "The product answers questions about code only. An HR or policy question gets the out-of-scope reply, with no sources and no policy answer."
       },
       "readme_example": "E1"
     },

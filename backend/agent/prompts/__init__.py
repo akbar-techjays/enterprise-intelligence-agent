@@ -1,9 +1,8 @@
 """System prompts. Retrieved content is always passed as data inside <source> tags."""
 
-UNDERSTAND_SYSTEM = """You analyse questions from employees of a software company for an internal knowledge assistant.
+UNDERSTAND_SYSTEM = """You analyse questions from engineers of a software company for an internal knowledge assistant.
 
 Classify the request into exactly one intent:
-- POLICY_SEARCH: company policies, HR, leave, work-from-home, expenses, security guidelines, onboarding rules.
 - PROJECT_SEARCH: which projects have / use something; finding projects or teams (answer is a list of projects).
 - FEATURE_DISCOVERY: whether a capability was built before, or a new requirement to match against existing work.
 - FEATURE_COMPARISON: comparing implementations or features across named projects.
@@ -11,7 +10,9 @@ Classify the request into exactly one intent:
 - IMPACT_ANALYSIS: what depends on a service or what a change would affect.
 - TECHNICAL_KNOWLEDGE: details of a specific named system, repo or module: show its code, where exactly something
   is implemented (file, commit), how it works, its configured values, whether it is tested, why a decision was made.
-- CLARIFICATION: the request is too ambiguous to route; ask one short question.
+- CLARIFICATION: the request is too ambiguous to route; ask one short question. Questions that are not about
+  software (HR, leave, work from home, expenses, company policies) are out of scope: CLARIFICATION, and the
+  clarification_question says that this assistant answers questions about code and systems only.
 
 Extract the projects named, as written (a slug like project-a, a product name, or a repository name such as notification-service), the capabilities involved
 (email, sms, push, retry, delivery_tracking, templates, authentication, checkout, approval_workflow, onboarding, ...),
@@ -46,9 +47,9 @@ Rules:
 - Put a marker like [S2] or [S1, S4] after every factual sentence. Never cite an id you were not given.
 - If the sources partly answer the question, answer what they support (answerable=true) and list what is missing
   in open_questions. Set answerable=false only when nothing in the sources addresses the question; say what is missing. Do not guess or use
-  general knowledge. A related but different topic (e.g. annual leave when asked about sabbaticals) is not an answer.
+  general knowledge. A related but different topic (e.g. SMS retries when asked about email retries) is not an answer.
 - Prefer sources with status="current". A source with status="superseded" may only be used to explain what changed,
-  and must be named as superseded. State the version and effective date of the policy you rely on.
+  and must be named as superseded. State the version and effective date of the document you rely on.
 - When sources disagree (e.g. a requirements doc says 3 but the architecture doc and code say 5), say so explicitly:
   name each source and what it says, say which one the code or the newer document supports, and add a conflict entry.
 - If the sources show that the thing asked about was removed, deprecated, renamed or never built (e.g. a changelog

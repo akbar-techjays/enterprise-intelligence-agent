@@ -36,7 +36,7 @@ CREATE TABLE projects (
     UNIQUE (organization_id, slug)
 );
 
--- Project-level authorization (explicit grants; policies are org-wide)
+-- Project-level authorization (explicit grants; every source belongs to a project)
 CREATE TABLE project_members (
     project_id  UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -74,10 +74,10 @@ CREATE TABLE repositories (
 CREATE TABLE documents (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id  UUID NOT NULL REFERENCES organizations(id),
-    project_id       UUID REFERENCES projects(id),          -- NULL = org-wide (policies)
+    project_id       UUID REFERENCES projects(id),          -- NULL only for legacy rows; the product indexes project code and docs
     source_id        UUID REFERENCES knowledge_sources(id),
     repository_id    UUID REFERENCES repositories(id),      -- set for code/README files
-    doc_type         TEXT NOT NULL,   -- policy|prd|architecture|adr|requirement|readme|code|test|api_spec|release_notes
+    doc_type         TEXT NOT NULL,   -- prd|architecture|adr|requirement|readme|code|test|api_spec|release_notes
     title            TEXT NOT NULL,
     path             TEXT NOT NULL,   -- storage path or repo file path
     version          TEXT,
@@ -100,7 +100,7 @@ CREATE TABLE document_chunks (
     project_id       UUID REFERENCES projects(id),
     document_id      UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     chunk_index      INT NOT NULL,
-    section          TEXT,            -- heading path, e.g. "Leave Policy > Annual leave"
+    section          TEXT,            -- heading path, e.g. "Architecture > Retry queue"
     start_line       INT,
     end_line         INT,
     page             INT,
@@ -267,13 +267,12 @@ INSERT INTO projects (id, organization_id, slug, name, domain, description) VALU
 INSERT INTO users (id, organization_id, email, display_name, role) VALUES
   ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-000000000001', 'engineer@northwind.example', 'Sample Engineer', 'engineer'),
   ('00000000-0000-0000-0000-00000000e002', '00000000-0000-0000-0000-000000000001', 'hr.dev@northwind.example',  'HR Developer',    'engineer'),
-  ('00000000-0000-0000-0000-00000000e003', '00000000-0000-0000-0000-000000000001', 'employee@northwind.example','Sample Employee', 'employee'),
   -- Project owners (admin on their project): they review reuse of their project's code
   ('00000000-0000-0000-0000-00000000e0a1', '00000000-0000-0000-0000-000000000001', 'notifications.lead@northwind.example', 'Notification Platform Lead', 'tech_lead'),
   ('00000000-0000-0000-0000-00000000e0b1', '00000000-0000-0000-0000-000000000001', 'storefront.lead@northwind.example',    'Storefront Lead',            'tech_lead'),
   ('00000000-0000-0000-0000-00000000e0c1', '00000000-0000-0000-0000-000000000001', 'hr.lead@northwind.example',            'HR Platform Lead',           'tech_lead');
 
--- engineer: A + B + C; hr.dev: C only (unauthorized-access test); employee: no projects (policies only)
+-- engineer: A + B + C; hr.dev: C only (unauthorized-access test)
 INSERT INTO project_members (project_id, user_id) VALUES
   ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000e001'),
   ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000e001'),

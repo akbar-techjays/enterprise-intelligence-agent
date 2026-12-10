@@ -44,7 +44,7 @@ def status_from_types(types: set[str | None]) -> str:
         return "tests_found"
     if types & {"implementation", "code"}:
         return "implementation_found"
-    if types & {"documentation", "decision", "dependency", "readme", "project_document", "policy"}:
+    if types & {"documentation", "decision", "dependency", "readme", "project_document"}:
         return "documented_only"
     return "candidate"
 
@@ -345,7 +345,7 @@ def verify_evidence(state: EnterpriseAgentState) -> dict:
             evidence.extend(s["citation"] for s in cited)
         sufficient = any(c["evidence_status"] != "candidate" for c in state.get("candidates", []))
     else:
-        hits = state.get("retrieved_policies", []) + state.get("retrieved_documents", []) + state.get("retrieved_code", [])
+        hits = state.get("retrieved_documents", []) + state.get("retrieved_code", [])
         evidence = [h["citation"] for h in hits if h.get("citation", {}).get("path")]
         sufficient = bool(evidence)
 

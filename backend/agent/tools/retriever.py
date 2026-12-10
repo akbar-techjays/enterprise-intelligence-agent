@@ -18,8 +18,6 @@ from agent.state import AccessScope
 
 
 class KnowledgeRetriever(Protocol):
-    def search_policies(self, query: str, access: AccessScope, k: int = 6) -> list[dict]: ...
-
     def search_project_docs(
         self, query: str, access: AccessScope, projects: list[str] | None = None, k: int = 8
     ) -> list[dict]: ...
@@ -46,9 +44,6 @@ class KnowledgeRetriever(Protocol):
 
 class NullRetriever:
     """No knowledge indexed yet — lets the graph prove its 'insufficient evidence' path."""
-
-    def search_policies(self, query, access, k=6):
-        return []
 
     def search_project_docs(self, query, access, projects=None, k=8):
         return []

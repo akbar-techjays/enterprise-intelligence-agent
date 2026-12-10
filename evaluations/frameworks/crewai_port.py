@@ -22,11 +22,6 @@ def run(question: str, access: dict, retriever) -> dict:
 
     box = Toolbox(retriever, access)
 
-    @tool("search_policies")
-    def search_policies(query: str) -> str:
-        """Search company policies: leave, work from home, expenses, security."""
-        return box.search_policies(query)
-
     @tool("search_project_docs")
     def search_project_docs(query: str, project: str = "") -> str:
         """Search project documents: PRDs, architecture docs, ADRs and system cards. Optional project slug."""
@@ -42,13 +37,13 @@ def run(question: str, access: dict, retriever) -> dict:
         """Read the first chunks of one file found by an earlier search (a path shown in a result)."""
         return box.read_file(path)
 
-    assert set(TOOL_DOCS) == {"search_policies", "search_project_docs", "search_code", "read_file"}
+    assert set(TOOL_DOCS) == {"search_project_docs", "search_code", "read_file"}
     llm = LLM(model=f"openai/{BENCH_MODEL}", base_url=BENCH_BASE_URL, api_key="local-dev", timeout=150,
               context_window_size=200_000)  # Sonnet's window; CrewAI otherwise assumes 8k and trims
-    researcher = Agent(role="Researcher", goal="Find the sources that answer the employee's question",
-                       backstory=INSTRUCTIONS, tools=[search_policies, search_project_docs, search_code, read_file],
+    researcher = Agent(role="Researcher", goal="Find the sources that answer the engineer's question",
+                       backstory=INSTRUCTIONS, tools=[search_project_docs, search_code, read_file],
                        llm=llm, max_iter=MAX_STEPS, allow_delegation=False, verbose=False)
-    writer = Agent(role="Writer", goal="Answer the employee's question from the researcher's sources only",
+    writer = Agent(role="Writer", goal="Answer the engineer's question from the researcher's sources only",
                    backstory=INSTRUCTIONS, llm=llm, allow_delegation=False, verbose=False)
     research = Task(description=f"Question: {question}\nSearch for the sources that answer it. Report what each "
                                 "relevant source says, with its id such as [S1].",

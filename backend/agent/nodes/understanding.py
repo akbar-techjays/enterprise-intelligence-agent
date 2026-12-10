@@ -62,6 +62,14 @@ class QueryUnderstanding(BaseModel):
     )
 
 
+# The product answers questions about code only; HR and policy questions get a fixed out-of-scope reply.
+OUT_OF_SCOPE_TERMS = ("leave policy", "annual leave", "sick leave", "work from home", "work-from-home", "wfh",
+                      "expense", "reimburs", "handbook", "holiday", "payroll", "salary", "hr policy",
+                      "company policy", "company policies", "probation", "maternity", "travel policy")
+OUT_OF_SCOPE = ("I answer questions about our code and systems only (projects, repositories, features, reuse). "
+                "HR and policy questions are out of scope.")
+
+
 def _keyword_baseline(query: str) -> QueryUnderstanding:
     q = query.lower()
     projects = {f"project-{m.lower()}" for m in PROJECT_PATTERN.findall(query)}
@@ -69,8 +77,9 @@ def _keyword_baseline(query: str) -> QueryUnderstanding:
     projects = sorted(projects)
     caps = [c for c, terms in CAPABILITY_TERMS.items() if any(t in q for t in terms)]
 
-    if any(w in q for w in ["policy", "leave", "work from home", "work-from-home", "wfh", "expense", "reimburse", "handbook", "holiday"]):
-        intent = Intent.POLICY_SEARCH
+    out_of_scope = any(w in q for w in OUT_OF_SCOPE_TERMS)
+    if out_of_scope:
+        intent = Intent.CLARIFICATION
     elif any(w in q for w in ["depend", "affected", "impact"]):
         intent = Intent.IMPACT_ANALYSIS
     elif any(w in q for w in ["reuse", "reusable", "can we use"]):
@@ -102,7 +111,8 @@ def _keyword_baseline(query: str) -> QueryUnderstanding:
         technologies=[],
         constraints=[],
         clarification_question=(
-            "Could you say which project or capability you mean?" if intent == Intent.CLARIFICATION else None
+            OUT_OF_SCOPE if out_of_scope
+            else "Could you say which project or capability you mean?" if intent == Intent.CLARIFICATION else None
         ),
     )
 

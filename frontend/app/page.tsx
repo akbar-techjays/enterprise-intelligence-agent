@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, GitCompareArrows, Lock, Recycle, RotateCcw, ShieldCheck, Workflow } from "lucide-react";
+import { Code, GitCompareArrows, Lock, Recycle, RotateCcw, ShieldCheck, Workflow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useChat, type Turn } from "@/components/ChatContext";
 import { Composer, type ComposerHandle } from "@/components/Composer";
@@ -11,7 +11,7 @@ import { ErrorBox } from "@/components/ui";
 import { useUser } from "@/components/UserContext";
 
 const SUGGESTIONS = [
-  { icon: BookOpen, tag: "Policy", q: "How many days a week can I work from home?" },
+  { icon: Code, tag: "Code", q: "Show me the retry code in the notification service" },
   { icon: Workflow, tag: "Project", q: "What is the maximum number of retries in the Customer Notification Platform?" },
   { icon: Recycle, tag: "Reuse", q: "Can the storefront reuse the notification service's email integration for its order notifications?" },
   { icon: GitCompareArrows, tag: "Decision", q: "Why did we choose Redis for the notification retry queue?" },
@@ -36,7 +36,7 @@ function Welcome({ onPick, children }: { onPick: (q: string) => void; children: 
           {first ? `, ${first}` : ""}
         </h1>
         <p className="mx-auto mt-3 max-w-lg text-[15px] leading-relaxed text-zinc-500">
-          Ask about company policies, how a project works, or whether another team already built what you need.
+          Ask how a project’s code works, where something is implemented, or whether another team already built what you need.
         </p>
       </div>
       {children}
@@ -49,7 +49,7 @@ function Welcome({ onPick, children }: { onPick: (q: string) => void; children: 
         </span>
         <span className="flex items-center gap-1.5">
           <Lock className="h-3.5 w-3.5 text-zinc-400" />
-          {projects.length ? `Searching policies + ${projects.length} project${projects.length === 1 ? "" : "s"} you can access` : "Searching company policies only"}
+          {projects.length ? `Searching the code and docs of ${projects.length} project${projects.length === 1 ? "" : "s"} you can access` : "You have no projects yet: ask a project owner for access"}
         </span>
       </div>
     </div>

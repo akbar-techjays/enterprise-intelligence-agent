@@ -18,20 +18,13 @@ ORG_ID = "00000000-0000-0000-0000-000000000001"
 DEV_USERS: dict[str, AccessScope] = {
     "engineer@northwind.example": AccessScope(
         organization_id=ORG_ID, user_id="00000000-0000-0000-0000-00000000e001", role="engineer",
-        project_ids=["project-a", "project-b", "project-c"], can_read_policies=True,
+        project_ids=["project-a", "project-b", "project-c"],
     ),
     "hr.dev@northwind.example": AccessScope(
         organization_id=ORG_ID, user_id="00000000-0000-0000-0000-00000000e002", role="engineer",
-        project_ids=["project-c"], can_read_policies=True,
-    ),
-    "employee@northwind.example": AccessScope(
-        organization_id=ORG_ID, user_id="00000000-0000-0000-0000-00000000e003", role="employee",
-        project_ids=[], can_read_policies=True,
+        project_ids=["project-c"],
     ),
 }
-
-
-POLICY_ROLES = {"employee", "engineer", "tech_lead", "project_manager", "knowledge_admin", "org_admin"}
 
 
 def load_access(email: str) -> AccessScope | None:
@@ -55,7 +48,7 @@ def load_access(email: str) -> AccessScope | None:
         ).scalars().all()
     return AccessScope(
         organization_id=str(user["organization_id"]), user_id=str(user["id"]), role=user["role"],
-        project_ids=list(slugs), can_read_policies=user["role"] in POLICY_ROLES,
+        project_ids=list(slugs),
     )
 
 

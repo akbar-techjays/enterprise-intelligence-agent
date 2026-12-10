@@ -2,7 +2,6 @@
 
   START -> guard_input (masks secrets in the question, flags rule-override attempts)
         -> understand_query (reads earlier turns of the chat from the store) -> classify_intent -> check_permissions
-     POLICY_SEARCH                     -> retrieve_policies ---------------------------------> verify_evidence
      PROJECT_SEARCH / TECHNICAL        -> retrieve_projects -> search_github ----------------> verify_evidence
      FEATURE_* / REUSE / IMPACT        -> retrieve_projects -> search_github -> match_features
                                           -> compare_implementations (plans one job per candidate)
@@ -54,7 +53,6 @@ from agent.nodes.analysis import (
 from agent.nodes.answer import compose_answer
 from agent.nodes.response import ask_clarification, format_response
 from agent.nodes.retrieval import (
-    make_retrieve_policies,
     make_retrieve_projects,
     make_search_github,
 )
@@ -85,8 +83,6 @@ def route_after_permissions(state: EnterpriseAgentState) -> str:
         return "ask_clarification"
     if intent == Intent.CLARIFICATION:
         return "ask_clarification"
-    if intent == Intent.POLICY_SEARCH:
-        return "retrieve_policies"
     return "retrieve_projects"
 
 
@@ -158,7 +154,6 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None, 
     _add(g, "understand_query", understand_query)
     _add(g, "classify_intent", classify_intent)
     _add(g, "check_permissions", check_permissions)
-    _add(g, "retrieve_policies", make_retrieve_policies(retriever))
     _add(g, "retrieve_projects", make_retrieve_projects(retriever))
     _add(g, "search_github", make_search_github(retriever))
     _add(g, "match_features", match_features)
@@ -183,9 +178,8 @@ def build_graph(retriever: KnowledgeRetriever | None = None, checkpointer=None, 
     g.add_conditional_edges(
         "check_permissions",
         route_after_permissions,
-        ["ask_clarification", "retrieve_policies", "retrieve_projects"],
+        ["ask_clarification", "retrieve_projects"],
     )
-    g.add_edge("retrieve_policies", "verify_evidence")
     g.add_edge("retrieve_projects", "search_github")
     g.add_conditional_edges("search_github", route_after_github, ["match_features", "verify_evidence"])
     g.add_edge("match_features", "compare_implementations")

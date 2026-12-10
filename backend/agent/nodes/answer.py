@@ -1,4 +1,4 @@
-"""compose_answer: grounded answer for policy / project / technical questions.
+"""compose_answer: grounded answer for project / technical questions.
 
 The LLM writes the answer with [S#] markers over numbered sources. Code then:
   - removes ids it never handed out
@@ -39,8 +39,6 @@ class GroundedAnswer(BaseModel):
 
 
 def _hits(state: EnterpriseAgentState) -> list[dict]:
-    if Intent(state["intent"]) == Intent.POLICY_SEARCH:
-        return state.get("retrieved_policies", [])
     # System card sections come first but in their own small budget, so they never push out the documents and
     # code they summarise. Then docs and code are interleaved so both kinds make it under the source cap.
     every = state.get("retrieved_documents", [])
@@ -50,7 +48,7 @@ def _hits(state: EnterpriseAgentState) -> list[dict]:
     mixed = []
     for i in range(max(len(docs), len(code))):
         mixed += docs[i : i + 1] + code[i : i + 1]
-    return cards + state.get("retrieved_policies", []) + mixed
+    return cards + mixed
 
 
 def _rules_answer(pack: SourcePack, ids: list[str]) -> dict:

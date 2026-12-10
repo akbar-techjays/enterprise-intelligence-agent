@@ -52,7 +52,6 @@ export const STEP_LABEL: Record<string, string> = {
   understand_query: "Understood the question",
   classify_intent: "Worked out what kind of question it is",
   check_permissions: "Checked your project access",
-  retrieve_policies: "Searched company policies",
   retrieve_projects: "Searched project documents",
   search_github: "Searched code repositories",
   match_features: "Matched features across projects",
@@ -75,7 +74,6 @@ const NEXT_HINT: Record<string, string> = {
   understand_query: "Classifying the question",
   classify_intent: "Checking your access",
   check_permissions: "Searching your sources",
-  retrieve_policies: "Checking the evidence",
   retrieve_projects: "Searching code repositories",
   search_github: "Matching and checking evidence",
   match_features: "Planning the comparisons",
@@ -90,8 +88,6 @@ const NEXT_HINT: Record<string, string> = {
 function detail(s: StepEvent): string | null {
   const i = s.info as Record<string, number | string | boolean | string[]>;
   switch (s.node) {
-    case "retrieve_policies":
-      return `${i.hits} passages`;
     case "retrieve_projects":
       return `${i.cards ? `${i.cards} system card sections, ` : ""}${i.docs} passages, ${i.features} catalog features`;
     case "search_github":

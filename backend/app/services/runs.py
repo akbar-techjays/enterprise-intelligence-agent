@@ -68,7 +68,7 @@ def status_of(out: dict, paused: bool) -> str:
 
 
 def _chunk_ids(out: dict) -> list[str]:
-    hits = [*out.get("retrieved_policies", []), *out.get("retrieved_documents", []), *out.get("retrieved_code", [])]
+    hits = [*out.get("retrieved_documents", []), *out.get("retrieved_code", [])]
     return list(dict.fromkeys(str(h["citation"]["chunk_id"]) for h in hits if h.get("citation", {}).get("chunk_id")))
 
 

@@ -22,7 +22,7 @@ function loadGraph(user: string): Promise<AgentGraph> {
 // from the compiled LangGraph graph (GET /api/v1/graph), so a node added in code still appears (at the bottom).
 const PLACE: Record<string, [number, number]> = {
   __start__: [2, 0], guard_input: [2, 1], understand_query: [2, 2], classify_intent: [2, 3], check_permissions: [2, 4],
-  retrieve_policies: [0, 5], retrieve_projects: [2, 5], search_github: [2, 6],
+  retrieve_projects: [2, 5], search_github: [2, 6],
   match_features: [3, 7], compare_implementations: [3, 8], compare_candidate: [3, 9], merge_comparisons: [3, 10],
   verify_evidence: [1, 11], compose_answer: [0, 12], generate_recommendation: [2, 12], human_review: [2, 13],
   ask_clarification: [4, 13], format_response: [1, 14], guard_output: [1, 15], remember_turn: [2, 16], __end__: [1, 17],

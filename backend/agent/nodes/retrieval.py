@@ -13,16 +13,6 @@ def _search_text(state: EnterpriseAgentState) -> str:
     return state["query"] + (" " + " ".join(caps) if caps else "")
 
 
-def make_retrieve_policies(retriever: KnowledgeRetriever):
-    def retrieve_policies(state: EnterpriseAgentState) -> dict:
-        access = state["access"]
-        hits = retriever.search_policies(state["query"], access) if access["can_read_policies"] else []
-        # Superseded versions stay retrievable (for "what changed?") but are tagged, never presented as current.
-        return {"retrieved_policies": hits, "trace": [{"node": "retrieve_policies", "hits": len(hits)}]}
-
-    return retrieve_policies
-
-
 def make_retrieve_projects(retriever: KnowledgeRetriever):
     def retrieve_projects(state: EnterpriseAgentState) -> dict:
         access = state["access"]

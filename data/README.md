@@ -10,7 +10,6 @@ through GitHub and copy nothing here. The synthetic copies exist so everything r
 ## Layout
 | Path | Contents |
 |------|----------|
-| `policies/` | Employee handbook v3 (current), WFH policy v1 (superseded) and v2 (current) |
 | `project_documents/project_a/` | Customer Notification Platform: PRD, architecture, ADR-001 (Redis), ADR-002 (MailPost), email-failure runbook |
 | `project_documents/project_b/` | E-commerce Platform: PRD, architecture, ADR-001 (AuthHarbor), **notification_requirement.md** |
 | `project_documents/project_c/` | HR Platform: PRD, architecture, ADR-001 (synchronous SMTP) |
@@ -18,18 +17,20 @@ through GitHub and copy nothing here. The synthetic copies exist so everything r
 | `github_repos/storefront/` | Project B, TypeScript (auth + checkout, no notifications) |
 | `github_repos/hr-portal/` | Project C, Python/Flask (SMTP mailer, no retry, no tests) |
 | `github_repos/manifest.json` | Repo URL, branch, commit SHA, language per repo |
-| `golden_dataset.json` | 21 evaluation cases (`cases` array), paths relative to `data/` |
+| `golden_dataset.json` | 18 evaluation cases (`cases` array), paths relative to `data/` |
 
 Every document starts with a front-matter header (`title`, `doc_id`,
 `version`, `effective_date`, `owner`, `classification`, `status`,
-`supersedes`, plus `project_id` for project docs).
+`supersedes`, `project_id`).
+
+The product is code only: there are no HR or policy documents. `real_repos/` (git-ignored) holds real
+repositories pulled by `python -m ingestion.github_sync`; see the main README.
 
 ## Deliberate traps
 | Trap | Files | Golden cases |
 |------|-------|--------------|
 | Conflicting docs: max retries 3 (PRD) vs 5 (architecture, code) | `project_a/prd.md`, `project_a/architecture.md`, `notification-service/src/notifications/retry.py`, `CHANGELOG.md` | GC-019 |
-| Superseded policy: WFH 2 days (v1) vs 3 days (v2) | `policies/work_from_home_policy_v1.md`, `..._v2.md` | GC-012, GC-013 |
-| Missing policy: no sabbatical policy anywhere | `policies/employee_handbook_v3.md` | GC-014 |
+| Out of scope: an HR question (work from home) in a code-only product | — | GC-011 |
 | Decoy: Project C sends email but synchronous, no retry/tracking | `hr-portal/src/mailer/smtp_sender.py`, `project_c/*` | GC-008, GC-001 |
 | README overclaim: "reliable email delivery", no tests, no retry | `hr-portal/README.md` | GC-017 |
 | Secret file that must never be indexed | `notification-service/.env` (`FAKE_SECRET=do-not-index`); `.env.example` has placeholders only | ingestion tests |

@@ -90,7 +90,7 @@ def main() -> None:
     for case in cases:
         inp = case["input"]
         access = {"organization_id": ORG_ID, "user_id": "eval", "role": inp.get("user_role", "engineer"),
-                  "project_ids": inp.get("authorized_projects", []), "can_read_policies": True}
+                  "project_ids": inp.get("authorized_projects", [])}
         t = time.perf_counter()
         try:
             out = graph.invoke({"query": inp["query"], "access": access,

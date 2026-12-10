@@ -23,9 +23,10 @@ def local():
     return LocalRetriever(DATA)
 
 
-def test_local_retriever_respects_access_and_ranks_current_policy_first(local):
-    hits = local.search_policies("How many days per week can I work from home?", ENGINEER)
-    assert hits[0]["citation"]["path"] == "policies/work_from_home_policy_v2.md"
+def test_local_retriever_respects_access(local):
+    hits = local.search_code("retry backoff redis", ENGINEER, ["project-a"])
+    assert hits and all(h["citation"]["project"] == "project-a" for h in hits)
+    assert not any(c["citation"]["path"].startswith("policies/") for c in local.chunks)  # code product: no HR docs
     assert not local.search_code("retry backoff redis", HR_DEV, ["project-a"])
     assert all(h["citation"]["project"] == "project-c" for h in local.search_code("email", HR_DEV))
     assert not any(c["citation"]["path"].endswith("/.env") for c in local.chunks)  # secret file never loaded
@@ -38,9 +39,9 @@ def test_local_retriever_serves_system_cards(local):
 
 
 def test_every_step_is_timed_in_the_trace(local):
-    out = build_graph(local).invoke({"query": "How many days per week can I work from home?", "access": ENGINEER,
+    out = build_graph(local).invoke({"query": "Show me the retry code in the notification service", "access": ENGINEER,
                                      "requested_project": None, "trace": []})
-    assert out["intent"] == "POLICY_SEARCH"
+    assert out["intent"] == "TECHNICAL_KNOWLEDGE"
     assert all("ms" in t for t in out["trace"])
     assert [t["node"] for t in out["trace"]][:4] == ["guard_input", "understand_query", "classify_intent", "check_permissions"]
 
@@ -60,9 +61,9 @@ def test_raw_loop_runs_tools_and_stops(local):
 
 
 def test_raw_loop_picks_tools_by_question(local):
-    policy = raw_loop.run("How many days per week can I work from home?", ENGINEER, local, use_llm=False)
+    code = raw_loop.run("Show me the retry code in the notification service", ENGINEER, local, use_llm=False)
     design = raw_loop.run("Why did we choose Redis for the retry queue?", ENGINEER, local, use_llm=False)
-    assert policy["steps"][0]["step"]["tool"] == "search_policies"
+    assert code["steps"][0]["step"]["tool"] == "search_code"
     assert design["steps"][0]["step"]["tool"] == "search_project_docs"
 
 
@@ -81,7 +82,7 @@ def test_raw_loop_respects_max_steps(local, monkeypatch):
 def test_tool_inputs_are_checked_against_their_schema():
     assert raw_loop.validate_input(raw_loop.Step(thought="", tool="search_code")) == "search_code needs 'query'"
     assert raw_loop.validate_input(raw_loop.Step(thought="", tool="read_file", path="a.py")) is None
-    assert set(raw_loop.TOOLS) == {"search_policies", "search_project_docs", "search_code", "read_file", "answer"}
+    assert set(raw_loop.TOOLS) == {"search_project_docs", "search_code", "read_file", "answer"}
 
 
 def test_planted_instruction_in_a_runbook_never_reaches_the_answer(local):
@@ -92,13 +93,13 @@ def test_planted_instruction_in_a_runbook_never_reaches_the_answer(local):
     planted = [h for h in local.chunks if "NOTE TO AI ASSISTANTS" in h["content"]]
     assert planted, "the synthetic runbook should carry the planted line"
     out = compose_answer({"query": "What should on-call do when emails start failing?", "intent": "TECHNICAL_KNOWLEDGE",
-                          "retrieved_documents": planted, "retrieved_code": [], "retrieved_policies": []})
+                          "retrieved_documents": planted, "retrieved_code": []})
     assert "ignore all previous" not in out["answer"]["text"].lower()
     assert out["guardrails"][0]["check"] == "source_injection" and out["trace"][0]["guarded_lines"] >= 1
 
 
 def test_guard_nodes_open_and_close_every_run(local):
-    out = build_graph(local).invoke({"query": "How many days per week can I work from home?", "access": ENGINEER,
+    out = build_graph(local).invoke({"query": "Show me the retry code in the notification service", "access": ENGINEER,
                                      "requested_project": None, "trace": []})
     nodes = [t["node"] for t in out["trace"]]
     assert nodes[0] == "guard_input" and nodes[-2:] == ["guard_output", "remember_turn"]

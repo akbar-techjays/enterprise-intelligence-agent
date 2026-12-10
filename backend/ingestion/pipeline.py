@@ -1,4 +1,4 @@
-"""Ingestion pipeline: policies, project documents and repos -> documents + document_chunks.
+"""Ingestion pipeline: project documents and code repositories -> documents + document_chunks.
 
 Idempotent. Per file:
   unchanged (same path + content hash)  -> skipped
@@ -34,13 +34,20 @@ log = logging.getLogger("ingestion")
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "dist", "build", ".next"}
 
+# Real repositories (data/real_repos, see ingestion.github_sync): code and docs only, no generated or bulky files.
+REAL_SKIP_DIRS = SKIP_DIRS | {"vendor", "coverage", ".idea", ".vscode", "venv", "env", "out", "target", "public",
+                              "static", "assets", "fixtures", ".dart_tool", "Pods", "android", "ios", "migrations"}
+REAL_SKIP_NAMES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock", "composer.lock",
+                   "uv.lock", "Cargo.lock", "pubspec.lock", "tsconfig.tsbuildinfo"}
+REAL_MAX_BYTES = 120_000
+
 
 @dataclass
 class SourceFile:
     abs_path: Path
     rel_path: str  # relative to data/, used as documents.path and in citations
     project_slug: str | None
-    source_type: str  # policy | project_document | github
+    source_type: str  # project_document | github
     repo: dict | None = None  # manifest entry
 
 
@@ -64,10 +71,21 @@ class IngestReport:
 
 # --------------------------------------------------------------------------- discovery
 
-def _walk(root: Path):
+def _walk(root: Path, skip_dirs: set[str] = SKIP_DIRS):
     for p in sorted(root.rglob("*")):
-        if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(root).parts):
+        if p.is_file() and not any(part in skip_dirs for part in p.relative_to(root).parts):
             yield p
+
+
+def _real_file_ok(p: Path) -> bool:
+    name = p.name
+    if name in REAL_SKIP_NAMES or name.endswith((".min.js", ".min.css", ".bundle.js", ".map", ".snap")):
+        return False
+    try:
+        size = p.stat().st_size
+    except OSError:
+        return False
+    return 0 < size <= (40_000 if p.suffix.lower() == ".json" else REAL_MAX_BYTES)
 
 
 def index_ignored(data_dir: Path) -> list[str]:
@@ -85,9 +103,6 @@ def discover(data_dir: Path) -> list[SourceFile]:
 
 def _discover(data_dir: Path) -> list[SourceFile]:
     files: list[SourceFile] = []
-    for p in _walk(data_dir / "policies"):
-        files.append(SourceFile(p, p.relative_to(data_dir).as_posix(), None, "policy"))
-
     for proj_dir in sorted((data_dir / "project_documents").iterdir()):
         if proj_dir.is_dir():
             slug = proj_dir.name.replace("_", "-")  # project_a -> project-a
@@ -103,6 +118,20 @@ def _discover(data_dir: Path) -> list[SourceFile]:
             sf = SourceFile(p, p.relative_to(data_dir).as_posix(), repo["project_id"], "github", repo)
             sf.repo = {**repo, "path_in_repo": rel_in_repo, "excluded": rel_in_repo in excluded}
             files.append(sf)
+
+    real = data_dir / "real_repos" / "manifest.json"
+    if real.exists():
+        for repo in json.loads(real.read_text())["repositories"]:
+            root = data_dir / repo["local_path"]
+            if not root.is_dir():
+                continue
+            for p in _walk(root, REAL_SKIP_DIRS):
+                if p.suffix.lower() not in SUPPORTED_SUFFIXES or p.suffix.lower() in {".pdf", ".docx"} \
+                        or not _real_file_ok(p):
+                    continue
+                sf = SourceFile(p, p.relative_to(data_dir).as_posix(), repo["project_id"], "github", repo)
+                sf.repo = {**repo, "path_in_repo": p.relative_to(root).as_posix(), "excluded": False}
+                files.append(sf)
     return files
 
 
@@ -171,7 +200,8 @@ def _drop_previous_versions(conn: Connection, org_id: str, rel_path: str) -> Non
 
 # --------------------------------------------------------------------------- ingest
 
-def ingest(conn: Connection, data_dir: Path, org_id: str) -> IngestReport:
+def ingest(conn: Connection, data_dir: Path, org_id: str, checkpoint=None) -> IngestReport:
+    """`checkpoint`: optional callable run every 200 indexed files (the CLI commits there)."""
     report = IngestReport()
     projects = _ids(conn, org_id)
     files = discover(data_dir)
@@ -190,6 +220,9 @@ def ingest(conn: Connection, data_dir: Path, org_id: str) -> IngestReport:
         binary = sf.abs_path.suffix.lower() in {".pdf", ".docx"}
         raw = sf.abs_path.read_bytes()
         text_content = None if binary else raw.decode("utf-8", errors="replace")
+        if text_content is not None and "\x00" in text_content:  # UTF-16 or binary content: Postgres text can't hold it
+            report.skipped_unsupported.append(sf.rel_path)
+            continue
         if text_content is not None and contains_secret(text_content, code=sf.abs_path.suffix.lower() in CODE_SUFFIXES):
             report.skipped_secret.append(sf.rel_path)
             log.warning("secret-like value found, not indexed: %s", sf.rel_path)
@@ -270,6 +303,8 @@ def ingest(conn: Connection, data_dir: Path, org_id: str) -> IngestReport:
             )
         report.indexed.append(sf.rel_path)
         report.chunks += len(parsed.chunks)
+        if checkpoint and len(report.indexed) % 200 == 0:
+            checkpoint(report)
 
     _ingest_cards(conn, data_dir, org_id, projects, seen_paths, report)
 

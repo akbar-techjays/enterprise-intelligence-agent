@@ -177,8 +177,7 @@ def list_dev_users():
 
 @router.get("/me")
 def me(access: AccessScope = Depends(current_access)):
-    return {"user_id": access["user_id"], "role": access["role"], "projects": access["project_ids"],
-            "can_read_policies": access["can_read_policies"]}
+    return {"user_id": access["user_id"], "role": access["role"], "projects": access["project_ids"]}
 
 
 @router.get("/projects")
@@ -207,12 +206,12 @@ def get_chunk(chunk_id: str, access: AccessScope = Depends(current_access)):
            FROM document_chunks c JOIN documents d ON d.id = c.document_id
            LEFT JOIN projects p ON p.id = d.project_id
            WHERE c.id = CAST(:id AS uuid) AND c.organization_id = :o AND d.status <> 'deleted'
-             AND ((d.project_id IS NULL AND d.doc_type = 'policy' AND :pol) OR p.slug = ANY(:s))"""
+             AND p.slug = ANY(:s)"""
     )
     try:
         with get_engine().connect() as conn:
             row = conn.execute(sql, {"id": chunk_id, "o": access["organization_id"],
-                                     "pol": access["can_read_policies"], "s": access["project_ids"]}).mappings().first()
+                                     "s": access["project_ids"]}).mappings().first()
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Source not found") from exc
     if row is None:

@@ -18,3 +18,6 @@ storage/
 
 # Real company documents: never publish (public repo)
 data/policies/*.pdf
+
+# Real Techjays repositories (code only): cloned locally by `python -m ingestion.github_sync`, never pushed (public repo)
+data/real_repos/

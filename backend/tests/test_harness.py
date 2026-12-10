@@ -81,11 +81,11 @@ def test_guard_input_leaves_a_normal_question_alone():
 
 def test_guard_output_drops_citations_the_user_cannot_read_and_masks_secrets():
     state = {
-        "access": {"project_ids": ["project-a"], "can_read_policies": False},
+        "access": {"project_ids": ["project-a"]},
         "final_response": "Use token ghp_abcdefghijklmnopqrstuvwxyz0123 [S1][S2][S3]",
         "answer": {"text": "Use token ghp_abcdefghijklmnopqrstuvwxyz0123 [S1]"},
         "citations": [{"path": "a.md", "project": "project-a"}, {"path": "c.md", "project": "project-c"},
-                      {"path": "wfh.md", "doc_type": "policy"}],
+                      {"path": "orphan.md"}],
     }
     out = guard_output(state)
     assert [c["path"] for c in out["citations"]] == ["a.md"]

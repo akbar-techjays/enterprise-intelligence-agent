@@ -11,8 +11,8 @@ import { shortProject, useUser } from "./UserContext";
 
 export function accessLabel(projects?: string[]) {
   if (!projects) return "";
-  if (!projects.length) return "Company policies only";
-  return projects.length === 1 ? `Policies + ${shortProject(projects[0])}` : `Policies + ${projects.length} projects`;
+  if (!projects.length) return "No projects";
+  return projects.length === 1 ? shortProject(projects[0]) : `${projects.length} projects`;
 }
 
 export function initials(name: string) {

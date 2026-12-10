@@ -29,7 +29,7 @@ const KNOWN_NAMES: Record<string, string> = {
 /** A project's display name. Users see names, never internal ids such as "project-a". */
 export function shortProject(slug?: string | null): string {
   if (!slug) return "";
-  return KNOWN_NAMES[slug] ?? slug.replace(/^project-/, "").replace(/[-_]/g, " ");
+  return KNOWN_NAMES[slug] ?? slug.replace(/^(project-|gh-)/, "").replace(/[-_]/g, " ");
 }
 
 export function UserProvider({ children }: { children: React.ReactNode }) {

@@ -22,7 +22,7 @@ RRF_K = 60
 CANDIDATES = 30
 MAX_CHUNKS_PER_DOC = 2
 SUPERSEDED_PENALTY = 0.5
-EXPAND_DOC_TYPES = {"adr", "policy", "prd", "requirement", "architecture"}
+EXPAND_DOC_TYPES = {"adr", "prd", "requirement", "architecture"}
 EXPAND_TOP_DOCS = 2
 EXPAND_WINDOW = 2
 HISTORY_QUESTION = re.compile(r"\b(previous|old|older|earlier|before|changed?|history|superseded|v1|versions?)\b", re.IGNORECASE)
@@ -41,14 +41,13 @@ WHERE c.organization_id = :org AND d.status <> 'deleted' AND {scope}
 """
 
 SCOPES = {
-    "policy": "d.doc_type = 'policy' AND d.project_id IS NULL",
     "project_docs": "d.repository_id IS NULL AND d.doc_type <> 'system_card' AND d.project_id = ANY(CAST(:pids AS uuid[]))",
     "cards": "d.doc_type = 'system_card' AND d.project_id = ANY(CAST(:pids AS uuid[]))",
     "code": "d.repository_id IS NOT NULL AND d.project_id = ANY(CAST(:pids AS uuid[]))",
     "any_project": "d.project_id = ANY(CAST(:pids AS uuid[]))",
 }
 
-SOURCE_TYPE = {"policy": "policy", "readme": "readme", "code": "code", "test": "test",
+SOURCE_TYPE = {"readme": "readme", "code": "code", "test": "test",
                "release_notes": "release_notes", "config": "config", "system_card": "system_card"}
 
 
@@ -190,7 +189,7 @@ class PgRetriever:
         return self._expand(hits, params, base)
 
     def _expand(self, hits: list[dict], params: dict, base: str) -> list[dict]:
-        """For the top short-form decision docs (ADR, policy, PRD, ...), add the neighbouring sections.
+        """For the top short-form decision docs (ADR, PRD, ...), add the neighbouring sections.
 
         A matched "Decision" section is much more useful with its "Context" and "Rationale"
         next to it. Neighbours go right after their hit, scored just below it; same access scope.
@@ -226,11 +225,6 @@ class PgRetriever:
             out.append(h)
             out += extra.get(h["citation"]["chunk_id"], [])
         return out
-
-    def search_policies(self, query: str, access: AccessScope, k: int = 6) -> list[dict]:
-        if not access["can_read_policies"]:
-            return []
-        return self._hybrid("policy", query, access, None, k)
 
     def search_project_docs(self, query, access, projects=None, k=8):
         pids = self._authorized_ids(access, projects)

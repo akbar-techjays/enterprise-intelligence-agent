@@ -50,7 +50,7 @@ CODE_TYPES = {"code", "test", "implementation"}
 
 def _access(inp: dict) -> dict:
     return {"organization_id": ORG_ID, "user_id": "bench", "role": inp.get("user_role", "engineer"),
-            "project_ids": inp.get("authorized_projects", []), "can_read_policies": True}
+            "project_ids": inp.get("authorized_projects", [])}
 
 
 def run_graph(graph, case: dict, config: dict | None = None) -> dict:
@@ -141,7 +141,7 @@ def summarise(rows: list[dict]) -> dict:
         vals = [r[key] for r in rows if r.get(key) is not None]
         return round(sum(vals) / len(vals), 3) if vals else None
 
-    project = [r for r in rows if r["expected_intent"] not in ("POLICY_SEARCH", "CLARIFICATION")]
+    project = [r for r in rows if r["expected_intent"] != "CLARIFICATION"]
     return {
         "cases": len(rows),
         "pass_rate": round(sum(bool(r["pass"]) for r in rows) / n, 3),

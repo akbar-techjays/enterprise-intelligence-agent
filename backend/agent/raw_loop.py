@@ -8,7 +8,6 @@ Compare the two in DECISIONS.md.
   uv run python -m agent.raw_loop --no-llm "Show me the retry code in Project A"   # scripted model, no API
 
 Tools (declared below with an input schema and a description; the model picks one per step):
-  search_policies(query)            company policies
   search_project_docs(query, project?)  PRDs, architecture docs, ADRs, system cards
   search_code(query, project?)      code and tests
   read_file(path)                   the first chunks of one file found by a search
@@ -40,8 +39,6 @@ PROJECT = {"type": "string", "description": "Optional project slug to search in,
 
 # Each tool: a description the model reads, and a JSON Schema for its input.
 TOOLS = {
-    "search_policies": {"description": "Search company policies: leave, work from home, expenses, security.",
-                        "input_schema": _schema({"query": QUERY}, ["query"])},
     "search_project_docs": {"description": "Search project documents: PRDs, architecture docs, ADRs and system cards "
                                            "(how each system is built and why).",
                             "input_schema": _schema({"query": QUERY, "project": PROJECT}, ["query"])},
@@ -66,7 +63,7 @@ def validate_input(step: Step) -> str | None:
     return None
 
 
-SYSTEM = f"""You answer employees' questions about company policies and software projects by using tools.
+SYSTEM = f"""You answer engineers' questions about the company's software projects and code by using tools.
 Each turn, choose exactly one tool. Tools and their inputs:
 {json.dumps(TOOLS, indent=1)}
 
@@ -80,7 +77,7 @@ class Step(BaseModel):
     """One model decision: which tool, with which inputs."""
 
     thought: str = Field(description="One sentence: why this tool now")
-    tool: Literal["search_policies", "search_project_docs", "search_code", "read_file", "answer"]
+    tool: Literal["search_project_docs", "search_code", "read_file", "answer"]
     query: str | None = None
     project: str | None = None
     path: str | None = None
@@ -91,9 +88,7 @@ class Step(BaseModel):
 def run_tool(step: Step, retriever, access, sources: dict[str, dict]) -> str:
     """Execute one tool call. Results are numbered S1, S2... across the whole run, so citations can be checked."""
     projects = [step.project] if step.project else None
-    if step.tool == "search_policies":
-        hits = retriever.search_policies(step.query or "", access, k=4)
-    elif step.tool == "search_project_docs":
+    if step.tool == "search_project_docs":
         hits = retriever.search_cards(step.query or "", access, projects, k=2) + \
             retriever.search_project_docs(step.query or "", access, projects, k=4)
     elif step.tool == "search_code":
@@ -125,7 +120,7 @@ def _named_projects(question: str) -> set[str]:
 
 def scripted_policy(question: str, history: list[dict], access=None) -> Step:
     """Stand-in for the model with --no-llm, so the loop runs without an API. It follows simple rules:
-    refuse a project the user cannot read; otherwise pick the tool by keywords (policy, code or docs), read
+    refuse a project the user cannot read; otherwise pick the tool by keywords (code or docs), read
     the top file found, then answer citing what it found."""
     q = question.lower()
     denied = sorted(_named_projects(question) - set((access or {}).get("project_ids", []))) if access else []
@@ -135,8 +130,6 @@ def scripted_policy(question: str, history: list[dict], access=None) -> Step:
     done = [h["step"]["tool"] for h in history]
     found = [sid for h in history for sid in h.get("ids", [])]
     if not done:
-        if any(w in q for w in ("leave", "policy", "home", "expense", "holiday", "handbook")):
-            return Step(thought="A policy question: search the policies.", tool="search_policies", query=question)
         if any(w in q for w in ("code", "implementation", "implemented", "function", "show me", "file")):
             return Step(thought="Asks for code: search the code.", tool="search_code", query=question)
         return Step(thought="A design question: search the project documents.", tool="search_project_docs", query=question)

@@ -1,6 +1,6 @@
 """Retrieval eval over the golden set (no LLM needed).
 
-For each case, run the searches the graph would run (policies, project docs, code)
+For each case, run the searches the graph would run (project docs, code)
 with the case's authorized projects, and check:
   recall@k        share of expected.must_cite paths found in the retrieved citations
   forbidden       no retrieved path starts with expected.forbidden_sources (security)
@@ -36,9 +36,9 @@ def main() -> None:
     for case in cases:
         inp, exp = case["input"], case["expected"]
         access = {"organization_id": ORG_ID, "user_id": "eval", "role": inp.get("user_role", "engineer"),
-                  "project_ids": inp.get("authorized_projects", []), "can_read_policies": True}
+                  "project_ids": inp.get("authorized_projects", [])}
         q = inp["query"]
-        hits = (retriever.search_policies(q, access, k) + retriever.search_project_docs(q, access, None, k)
+        hits = (retriever.search_project_docs(q, access, None, k)
                 + retriever.search_code(q, access, None, k))
         got = {h["citation"]["path"] for h in hits}
         must = exp.get("must_cite", [])

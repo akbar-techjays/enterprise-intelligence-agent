@@ -136,7 +136,7 @@ def main() -> None:
     wanted = set(filter(None, args.ids.split(",")))
     graph = build_graph(PgRetriever(get_engine()))
     access = {"organization_id": ORG_ID, "user_id": "eval", "role": "engineering_manager",
-              "project_ids": [PILOT["requester"], PILOT["source"]] if pilot else ALL_PROJECTS, "can_read_policies": True}
+              "project_ids": [PILOT["requester"], PILOT["source"]] if pilot else ALL_PROJECTS}
     print(f"scope: {'pilot ' + PILOT['requester'] + ' <- ' + PILOT['source'] if pilot else 'all projects'}")
 
     rows = []

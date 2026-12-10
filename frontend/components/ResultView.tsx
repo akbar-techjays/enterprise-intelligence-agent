@@ -11,7 +11,6 @@ import { Trace } from "./Trace";
 import { shortProject } from "./UserContext";
 
 const INTENT_LABEL: Record<string, string> = {
-  POLICY_SEARCH: "Policy",
   PROJECT_SEARCH: "Project search",
   FEATURE_DISCOVERY: "Feature discovery",
   FEATURE_COMPARISON: "Comparison",

@@ -165,7 +165,7 @@ health=$(curl -s "http://localhost:$API_PORT/health")
 echo
 bold "Ready → http://localhost:$UI_PORT"
 echo "  API health: $health"
-echo "  Try: Ask → 'How many days a week can I work from home?'"
+echo "  Try: Ask → 'Show me the retry code in the notification service'"
 echo "       Find reusable work → example 'Order notifications (Project B)' → Find reusable work"
 echo "       Switch user to 'HR Developer' and ask for Project A's retry code"
 echo "  Tests: (cd backend && uv run pytest)   Evals: see README"

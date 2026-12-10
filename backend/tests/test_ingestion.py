@@ -34,9 +34,9 @@ DATA = get_settings().data_dir
 
 
 def test_front_matter_and_sections_keep_file_line_numbers():
-    doc = parse_file(DATA / "policies/work_from_home_policy_v2.md")
-    assert doc.meta["status"] == "current" and doc.meta["effective_date"] == "2026-03-01"
-    lines = (DATA / "policies/work_from_home_policy_v2.md").read_text().splitlines()
+    doc = parse_file(DATA / "project_documents/project_a/adr-002-email-provider.md")
+    assert doc.meta["status"] == "current" and doc.meta["effective_date"] == "2025-03-25"
+    lines = (DATA / "project_documents/project_a/adr-002-email-provider.md").read_text().splitlines()
     for c in doc.chunks:
         assert c.section and c.start_line and c.end_line >= c.start_line
         # first line of the chunk is the real file line it claims to be
@@ -44,8 +44,8 @@ def test_front_matter_and_sections_keep_file_line_numbers():
 
 
 def test_superseded_header_is_read():
-    meta, _ = parse_front_matter((DATA / "policies/work_from_home_policy_v1.md").read_text())
-    assert meta["status"] == "superseded" and meta["superseded_by"] == "POL-WFH-002"
+    meta, _ = parse_front_matter("---\ntitle: Old design\nstatus: superseded\nsuperseded_by: ADR-009\n---\n# Old\n")
+    assert meta["status"] == "superseded" and meta["superseded_by"] == "ADR-009"
 
 
 def test_heading_inside_code_fence_is_not_a_section():
@@ -155,12 +155,11 @@ def test_routes_listed_for_the_file_index():
     assert resolve_location([{"section": "send", "start_line": 1, "end_line": 9, "content": client}], "POST /messages") == (None, None)
 
 
-def test_indexignore_keeps_real_company_pdfs_out():
+def test_no_hr_or_policy_documents_are_indexed():
     from ingestion.pipeline import discover
 
     data = Path(get_settings().data_dir)
-    assert "policies/*.pdf" in (data / ".indexignore").read_text()
-    assert not [f.rel_path for f in discover(data) if f.rel_path.startswith("policies/") and f.rel_path.endswith(".pdf")]
+    assert not [f.rel_path for f in discover(data) if f.rel_path.startswith("policies/")]
 
 
 # --------------------------------------------------------------------------- unit of reuse (decision 1)
