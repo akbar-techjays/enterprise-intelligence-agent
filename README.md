@@ -4,7 +4,7 @@ LangGraph agent that answers policy questions and finds reusable features across
 
 - Plan: [docs/PLAN.md](docs/PLAN.md)
 - Dataset and trap index: [data/README.md](data/README.md)
-- Demo script: [docs/DEMO.md](docs/DEMO.md)
+- Demo scripts: [Week 1](docs/DEMO.md), [Week 2 harness](docs/DEMO_WEEK2.md)
 - Framework decision, spikes and reflection: [DECISIONS.md](DECISIONS.md)
 - System cards (how each system is built and why): [docs/system-card/SPEC.md](docs/system-card/SPEC.md)
 
